@@ -1,0 +1,35 @@
+{
+  "incident_id": "INC-2026-SQLI-001",
+  "timestamp": "2026-11-26T17:05:38.918936+00:00",
+  "threat_actor": {
+    "ip": "198.51.100.45",
+    "abuse_score": 95,
+    "category": "Malicious Web Exploit Source",
+    "country": "RU"
+  },
+  "target_infrastructure": {
+    "compromised_host": "10.0.1.15 (web-portal)",
+    "zone": "DMZ",
+    "blast_radius_risk": "CRITICAL",
+    "at_risk_connected_assets": [
+      "10.0.2.30 (billing-db)",
+      "10.0.2.50 (payment-api)"
+    ]
+  },
+  "containment_action": {
+    "action": "FIREWALL_DROP",
+    "firewall_rule_id": "FW-BLOCK-1001",
+    "status": "ENFORCED"
+  },
+  "eradication_verification": {
+    "vulnerability_type": "SQL Injection (CWE-89)",
+    "remediation_technique": "Prepared Statements (Parameterized Queries)",
+    "sandbox_test_result": "VERIFIED_SAFE_0_LEAKS",
+    "regression_test_status": "PASSED"
+  },
+  "vn_digital_trust_compliance": {
+    "mapped_control": "CTL-APP-DEFENSE-CRIT",
+    "evidence_classification": "AUTOMATED_SOAR_REMEDIATION",
+    "trust_risk_formula_reference": "RM-01 GAP RESOLVED"
+  }
+}

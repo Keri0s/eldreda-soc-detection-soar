@@ -1,0 +1,43 @@
+# Case 01 — Lightweight Enterprise Wazuh Manager + Eldreda Rust v3.0 Sidecar (< 850 MB RAM Total)
+# Tối ưu riêng cho máy 16GB RAM đang có nhiều tác vụ Windows chạy nền (không dùng OpenSearch Java).
+
+services:
+  eldreda_sidecar:
+    build:
+      context: ./eldreda
+      dockerfile: Dockerfile
+    container_name: eldreda_case01_sidecar
+    mem_limit: 96m
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./data:/app/data
+    networks:
+      eldreda_case01_net:
+        ipv4_address: 172.29.0.40
+    restart: unless-stopped
+
+  wazuh_manager:
+    image: wazuh/wazuh-manager:4.9.2
+    container_name: eldreda_wazuh_manager
+    hostname: wazuh-manager
+    mem_limit: 768m
+    depends_on:
+      - eldreda_sidecar
+    volumes:
+      - ./configs/wazuh:/wazuh-staging:ro
+      - ./data/cases/case01:/case01_data
+      - ./data/cases/case02:/case02_data
+    entrypoint: ["/bin/bash", "-c", "tr -d '\\r' < /wazuh-staging/bootstrap_case01.sh > /tmp/boot.sh && chmod +x /tmp/boot.sh && exec /tmp/boot.sh"]
+    networks:
+      eldreda_case01_net:
+        ipv4_address: 172.29.0.10
+    restart: unless-stopped
+
+networks:
+  eldreda_case01_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24

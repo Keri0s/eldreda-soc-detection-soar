@@ -1,0 +1,21 @@
+title: Windows Network Brute-Force Attempt on Administrator
+id: f4a2b3c5-8d9e-4f0a-b2c3-4d5e6f7a8b9c
+status: test
+description: Detects failed network logon attempts (Event ID 4625, Logon Type 3) targeting the built-in Administrator account
+author: Kerios
+date: 2026-11-29
+tags:
+    - attack.credential_access
+    - attack.t1110
+logsource:
+    product: windows
+    service: security
+detection:
+    selection_bruteforce:
+        EventID: 4625
+        LogonType: 3
+        TargetUserName: 'administrator'
+    condition: selection_bruteforce
+falsepositives:
+    - Misconfigured internal service accounts with expired passwords
+level: high

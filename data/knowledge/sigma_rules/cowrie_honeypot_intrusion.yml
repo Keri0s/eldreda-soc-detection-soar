@@ -1,0 +1,23 @@
+title: Cowrie Honeypot SSH Intrusion or Malicious Command Execution
+id: a7c1d2e3-4f5a-4b6c-8d9e-1a2b3c4d5e6f
+status: test
+description: Zero-false-positive deception telemetry when an attacker interacts with Cowrie SSH/Telnet Honeypot
+author: Kerios
+date: 2026-11-30
+tags:
+    - attack.initial_access
+    - attack.t1110
+    - attack.t1059.004
+logsource:
+    product: cowrie
+    service: honeypot
+detection:
+    selection_cowrie:
+        eventid|contains:
+            - 'cowrie.login.failed'
+            - 'cowrie.login.success'
+            - 'cowrie.command.input'
+    condition: selection_cowrie
+falsepositives:
+    - None (honeypot decoy has zero legitimate business traffic)
+level: critical

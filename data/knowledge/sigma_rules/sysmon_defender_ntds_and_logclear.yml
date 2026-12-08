@@ -1,0 +1,37 @@
+title: Windows Defender Tampering, NTDS Extraction, and Event Log Clearing
+id: f4a9c2e1-7b3d-4c8f-9a12-6e5d4c3b2a10
+status: experimental
+description: Detects high-risk post-exploitation behaviors on Windows including Defender tampering, Active Directory database extraction via ntdsutil, and event log clearing via wevtutil.
+references:
+    - https://attack.mitre.org/tactics/TA0005/
+    - https://attack.mitre.org/tactics/TA0006/
+author: SOC Engineering
+date: 2026/12/03
+tags:
+    - attack.t1070.001
+    - attack.t1003.003
+    - attack.t1562.001
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_defender_tampering:
+        Image|re: '(?i)\\powershell\.exe'
+        CommandLine|re: '(?i)(Set-MpPreference|Set-MpComputerStatus|Set-MpThreat)'
+    selection_ntds_util:
+        Image|re: '(?i)\\ntdsutil\.exe'
+        CommandLine|re: '(?i)(ac i ntds|ac i ntds.dit|ac i ntds.dit /export)'
+    selection_wevtutil:
+        Image|re: '(?i)\\wevtutil\.exe'
+        CommandLine|re: '(?i)\b(cl|clear-log)\b'
+    selection_reg:
+        Image|contains: '\reg.exe'
+        CommandLine|re: '(?i)\b(add|delete)\b.*(DefenderAuditLogger|DefenderApiLogger|Microsoft\\Windows Defender)'
+    filter_adm_minh_erp:
+        User|re: '(?i)(^|\\)adm_minh$'
+        CommandLine|contains: 'Patch-ERP.ps1'
+    
+    condition: (selection_defender_tampering or selection_ntds_util or selection_wevtutil or selection_reg) and not filter_adm_minh_erp
+falsepositives:
+    - Authorized administrative maintenance scripts
+level: high

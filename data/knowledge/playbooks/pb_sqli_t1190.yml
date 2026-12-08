@@ -1,0 +1,41 @@
+playbook_id: PB-SQLI-T1190
+title: SQL Injection Exploitation Triage and Containment Playbook
+sigma_rule_id: 91aa5fd9-2598-4b86-b23c-5efd9a2baa00
+mitre_technique: T1190
+severity: critical
+
+triage_checks:
+  - step: 1
+    name: "HTTP Response & Data Exfiltration Inspection"
+    description: "Kiểm tra mã phản hồi HTTP (status_code == 200/500), kích thước phản hồi (bytes_sent/response_body_size) bất thường so với baseline, và kiểm tra trường response_body xem có chứa dữ liệu nhạy cảm được phản hồi (schema, database banners, thông tin người dùng, bảng hệ thống) hoặc lỗi cú pháp database chi tiết hay không."
+  - step: 2
+    name: "Source IP Reputation & CTI Freshness"
+    description: "Tra cứu danh tiếng IP nguồn qua Threat Intelligence (AbuseIPDB, VirusTotal, AlienVault OTX) để kiểm tra điểm tin cậy/reputation score, loại hình (Tor exit node, VPN, Malicious Scanner, Bulletproof hosting). Lưu ý kiểm tra điều kiện thời gian hoạt động gần nhất (Last Reported Activity) và thời gian sống của dữ liệu tình báo (CTI TTL/Confidence Decay - thường ưu tiên các report trong vòng 24 giờ đến 30 ngày gần nhất) để tránh gắn cờ nhầm IP động/DHCP đã được phân bổ lại cho người dùng vô hại."
+  - step: 3
+    name: "Kùzu Graph DB Contextual Analysis"
+    description: "Thực hiện truy vấn Cypher trên Kùzu Graph DB để kiểm tra cấu trúc liên kết và ngữ cảnh của máy chủ đích: (1) Xác định tầm quan trọng của tài sản (Asset Criticality / Crown Jewel), (2) Kiểm tra quan hệ kết nối mạng (Host)-[:CONNECTS_TO]->(Database) để xem máy chủ web có quyền truy cập trực tiếp vào DB phân vùng nào, và (3) Truy vấn vết di chuyển ngang (Lateral Movement paths) từ máy chủ đích tới các node nhạy cảm khác trong subnet."
+
+fp_verdict_criteria:
+  - "HTTP Response Status Code là 400, 403 (bị WAF chặn), 404 (endpoint không tồn tại) hoặc response body trả về trang lỗi cố định/trang cảnh báo của WAF."
+  - "IP nguồn thuộc dải IP của hệ thống quét bảo mật nội bộ (Internal Vulnerability Scanner: Nessus, Qualys, Burp Suite Enterprise) hoặc hoạt động Pentest/Red Team đã được phê duyệt trong cửa sổ bảo trì (approved change window)."
+  - "Kích thước phản hồi (response size) không thay đổi so với request hợp lệ thông thường, không phát hiện dấu hiệu trích xuất dữ liệu, và database logs không ghi nhận query bất thường được thực thi."
+
+tp_verdict_criteria:
+  - "HTTP Status Code là 200 OK đi kèm payload SQLi trong request body/URL, kích thước phản hồi (response length) tăng đột biến hoặc response body chứa dữ liệu bảng, schema dump, hash mật khẩu, hoặc thông tin nhạy cảm của người dùng."
+  - "Database audit logs / Slow query logs ghi nhận câu truy vấn SQL bất thường hoặc có chứa các mệnh đề inject (UNION SELECT, xp_cmdshell, SLEEP, LOAD_FILE, @@version) được thực thi thành công bởi web application user."
+  - "Ghi nhận tín hiệu liên lạc Out-of-Band (OAST) hoặc kết nối ra ngoài (egress connection) từ Database/Web Server tới máy chủ của kẻ tấn công ngay sau khi nhận payload."
+
+containment_actions:
+  - phase: 3
+    phase_name: "Containment"
+    actions:
+      - "Chặn ngay lập tức IP nguồn của kẻ tấn công trên Edge Firewall / WAF bằng rule Blacklist/Drop (áp dụng block tự động hoặc thủ công)."
+      - "Cô lập máy chủ web hoặc tạm thời ngắt kết nối database bị ảnh hưởng khỏi mạng (Network Isolation / Microsegmentation) nếu phát hiện dấu hiệu leo thang đặc quyền hoặc chiếm quyền shell (RCE via SQLi)."
+      - "Thu hồi (revoke) hoặc xoay vòng (rotate) ngay các thông tin đăng nhập database (DB credentials/service account) bị lộ trong quá trình khai thác."
+      - "Cấu hình WAF rule tạm thời (Custom Virtual Patching) để chặn mẫu payload SQLi cụ thể ngay tại tầng ứng dụng trước khi dev cập nhật bản vá."
+  - phase: 4
+    phase_name: "Eradication"
+    actions:
+      - "Tái cấu trúc mã nguồn sử dụng Prepared Statements (Parameterized Queries) hoặc sử dụng các ORM/Query Builder an toàn, tuyệt đối không nối chuỗi (string concatenation) dữ liệu người dùng vào câu truy vấn SQL."
+      - "Áp dụng nguyên tắc đặc quyền tối thiểu (Principle of Least Privilege) cho tài khoản database mà ứng dụng web sử dụng (thu hồi quyền DROP, ALTER, CREATE, xp_cmdshell, LOAD_FILE, giới hạn quyền ghi/đọc bảng hệ thống)."
+      - "Bổ sung cơ chế Input Validation (Allow-list) và mã hóa an toàn đầu vào/đầu ra, đồng thời tắt hiển thị lỗi chi tiết (Verbose Error Messages) của cơ sở dữ liệu trên môi trường production."

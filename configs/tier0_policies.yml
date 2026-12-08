@@ -1,0 +1,26 @@
+# Eldreda v3.0 — Detection-as-Code Policy (Lock-Free Atomic Hot-Reload via ArcSwap)
+# Chỉnh sửa file này để cập nhật chính sách Tier 0 mà KHÔNG cần khởi động lại SOC Engine.
+# Guardrail bắt buộc: Engine tự động TỪ CHỐI các dải wildcard quá rộng như 0.0.0.0/0 hoặc ::/0.
+
+version: "1.0"
+policy_name: "eldreda-corp-tier0-default"
+
+# Dải IP/CIDR của máy quét lỗ hổng nội bộ được cấp phép (Authorized Vulnerability Scanners)
+authorized_scanner_cidrs:
+  - "192.168.1.50/32"
+  - "10.200.0.0/24"
+
+# Phải khớp ĐỒNG THỜI IP nội bộ + User-Agent này mới được miễn trừ (chống giả mạo User-Agent!)
+authorized_scanner_user_agents:
+  - "Nessus"
+  - "Acunetix"
+  - "QualysGuard"
+
+# Danh sách máy chủ trọng yếu (Crown Jewels) luôn đẩy mức ưu tiên cao
+crown_jewel_hosts:
+  - "DC-CORP-01"
+  - "WEB-PROD-01"
+  - "DB-PAYMENT-01"
+
+# Ngưỡng cảnh báo Brute-Force Windows Security 4625 trong cửa sổ 5 phút
+max_failed_logons_threshold: 10

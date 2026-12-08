@@ -1,0 +1,28 @@
+[package]
+name = "eldreda"
+version = "0.1.0"
+edition = "2021"
+description = "Eldreda v3.0 — 100% Pure Rust Multi-Source Privacy-Preserving SOC Engine"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1.11"
+arc-swap = "1.7"
+ipnet = "2.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
+axum = "0.8"
+flate2 = "1.0"
+dashmap = "6.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+schemars = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+arrow-array = "53"
+arrow-schema = "53"
+parquet = { version = "53", default-features = false, features = ["arrow", "zstd"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

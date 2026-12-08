@@ -1,0 +1,30 @@
+title: AWS IAM Privilege Escalation or Root Account Activity
+id: c9e3f4a5-6b7c-4d8e-a0f1-3c4d5e6f7a8b
+status: test
+description: Detects suspicious AWS IAM privilege escalation API calls or unauthorized Root account usage in CloudTrail
+author: Kerios
+date: 2026-11-30
+tags:
+    - attack.privilege_escalation
+    - attack.t1098
+logsource:
+    product: aws
+    service: cloudtrail
+detection:
+    selection_iam_privesc:
+        eventSource: 'iam.amazonaws.com'
+        eventName|contains:
+            - 'AttachUserPolicy'
+            - 'PutUserPolicy'
+            - 'CreateAccessKey'
+            - 'AddUserToGroup'
+    selection_root_activity:
+        userIdentity.type: 'Root'
+    filter_error:
+        errorCode|re: '.+'
+    filter_readonly:
+        eventName|re: '^(Get|List|Describe|Head|Lookup|Check)'
+    condition: 1 of selection_* and not filter_error and not filter_readonly
+falsepositives:
+    - Authorized infrastructure-as-code deployments via CI/CD pipeline
+level: critical

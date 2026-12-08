@@ -1,0 +1,25 @@
+title: AWS CloudTrail Logging Disabled or Tampered
+id: 3b8f1d42-9c5e-4a17-b208-7e6d5c4b3a01
+status: experimental
+description: Detects attempts to impair or disable AWS CloudTrail logging via StopLogging, DeleteTrail, or UpdateTrail while ignoring read-only DescribeTrails calls.
+references:
+    - https://attack.mitre.org/techniques/T1562/008/
+author: Kerios
+date: 2026/12/05
+tags:
+    - attack.defense-evasion
+    - attack.t1562.008
+logsource:
+    product: aws
+    service: cloudtrail
+detection:
+    selection:
+        eventSource: 'cloudtrail.amazonaws.com'
+        eventName:
+            - 'StopLogging'
+            - 'DeleteTrail'
+            - 'UpdateTrail'
+    condition: selection
+falsepositives:
+    - Authorized CloudTrail configuration updates during planned infrastructure changes
+level: critical

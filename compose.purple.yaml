@@ -1,0 +1,136 @@
+networks:
+  eldreda_purple_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+services:
+  # 1. Target Web App (Không expose port ra ngoài — ép mọi traffic đi qua Edge WAF)
+  juice_shop:
+    image: bkimminich/juice-shop:latest
+    container_name: eldreda_juice_shop
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.10
+    restart: unless-stopped
+
+  # 2. Edge WAF Nginx + Watcher tự reload mỗi 2s khi Eldreda SOAR ghi waf_blocklist.conf
+  edge_waf:
+    image: nginx:1.27-alpine
+    container_name: eldreda_edge_waf
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ./configs/nginx-waf/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data:/etc/nginx/waf:ro
+      - ./data/purple_logs:/var/log/purple
+    command: >
+      /bin/sh -c 'nginx &&
+      last="";
+      while true; do
+        cur=$$(md5sum /etc/nginx/waf/waf_blocklist.conf 2>/dev/null | cut -d" " -f1);
+        if [ "$$cur" != "$$last" ]; then
+          nginx -t >/dev/null 2>&1 && nginx -s reload && last="$$cur";
+        fi;
+        sleep 2;
+      done'
+    depends_on:
+      - juice_shop
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.20
+    restart: unless-stopped
+
+  # 3. SSH/Telnet Deception Honeypot (Zero-False-Positive Telemetry)
+  cowrie_honeypot:
+    image: cowrie/cowrie:latest
+    container_name: eldreda_cowrie_honeypot
+    ports:
+      - "127.0.0.1:2222:2222"
+    volumes:
+      - ./data/purple_logs/cowrie:/cowrie/cowrie-git/var/log/cowrie
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.30
+    restart: unless-stopped
+
+  # 4. Eldreda v3.0 Pure Rust SOC Core (Axum + YAML Sigma + SOAR Active Containment)
+  eldreda_core:
+    build:
+      context: ./eldreda
+      dockerfile: Dockerfile
+    container_name: eldreda_rust_core
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./data:/app/data
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.40
+    restart: unless-stopped
+
+  # 5. Live Log Tailer + Gzip Shipper (WAF + Cowrie -> Eldreda OCSF Ingest)
+  purple_shipper:
+    image: python:3.12-alpine
+    container_name: eldreda_purple_shipper
+    volumes:
+      - ./scripts/purple_shipper.py:/app/purple_shipper.py:ro
+      - ./data/purple_logs:/logs:ro
+    command: ["python", "-u", "/app/purple_shipper.py"]
+    depends_on:
+      - eldreda_core
+      - edge_waf
+      - cowrie_honeypot
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.50
+    restart: unless-stopped
+
+  # 6. Isolated Red Team Attacker CLI
+  redteam:
+    image: alpine:3.20
+    container_name: redteam
+    command: >
+      /bin/sh -c "apk add --no-cache curl openssh-client nmap && tail -f /dev/null"
+    depends_on:
+      - edge_waf
+      - cowrie_honeypot
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.99
+    restart: unless-stopped
+
+  # 7. Prometheus (Scrape eldreda_core:8002/metrics mỗi 5 giây)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: eldreda_purple_prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./configs/prometheus/prometheus.purple.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - eldreda_core
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.60
+    restart: unless-stopped
+
+  # 8. Grafana (Live SOC Monitoring Dashboard tại http://127.0.0.1:3000)
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: eldreda_purple_grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    networks:
+      eldreda_purple_net:
+        ipv4_address: 172.28.0.70
+    restart: unless-stopped

@@ -1,0 +1,23 @@
+# Eldreda v3.0 — TSRO Bounded Authority Policy (SACR AI SOC 2026 & OWASP LLM08)
+# Mục tiêu: Đóng "Action Gap" bằng phân quyền 3 tầng tất định (RECOMMEND -> PREPARE_HITL -> AUTO_EXECUTE kèm TTL).
+# Guardrail: Mọi IP thuộc dải hạ tầng trọng yếu (protected_cidrs) bị KHÓA không cho AUTO_EXECUTE, luôn hạ về PREPARE_HITL.
+
+version: "1.0"
+policy_id: "tsro-bounded-authority-v1"
+
+# Dải CIDR nội bộ / NAT trọng yếu không bao giờ được tự động chặn mù quáng (chống tự bắn vào chân mình)
+protected_cidrs:
+  - "10.0.0.0/8"
+  - "192.168.1.0/24"
+
+# Số lượng Sigma rule tối thiểu phải khớp để mở khóa AUTO_EXECUTE cho nguồn thường
+min_sigma_hits_for_auto: 2
+
+# Thời hạn TTL mặc định và trần tối đa cho mỗi lệnh chặn tự động (giây)
+default_auto_ttl_secs: 900
+max_auto_ttl_secs: 3600
+
+# Các nguồn bằng chứng có độ tin cậy cao / Zero-FP được phép AUTO_EXECUTE ngay ở tầng DMZ ngoài protected_cidrs
+zero_fp_auto_sources:
+  - "cowrie_honeypot"
+  - "correlated_kill_chain"

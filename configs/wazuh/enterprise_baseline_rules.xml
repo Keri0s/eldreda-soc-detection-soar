@@ -1,0 +1,81 @@
+<!-- Enterprise Baseline JSON Telemetry Rules (Deployed prior to Incident) -->
+<group name="enterprise_telemetry,">
+
+  <rule id="100500" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="log_source">\.+</field>
+    <description>Enterprise JSON Telemetry Base Event</description>
+  </rule>
+
+  <rule id="100501" level="5">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^nginx_waf$</field>
+    <field name="waf_blocked">^true$</field>
+    <description>Edge WAF blocked suspicious HTTP request from $(src_ip) to $(host)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+  </rule>
+
+  <rule id="100502" level="5">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^nginx_waf$</field>
+    <field name="http_status">^500$</field>
+    <description>Web Server HTTP 500 Internal Error on $(host) from $(src_ip)</description>
+  </rule>
+
+  <rule id="100503" level="5">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^windows_security$</field>
+    <field name="event_id">^4625$</field>
+    <description>Windows Security 4625: Failed logon for $(target_user) on $(host) from $(src_ip)</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+  </rule>
+
+  <rule id="100504" level="8">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^windows_sysmon$</field>
+    <field name="event_id">^1$</field>
+    <field name="command_line" type="pcre2">(?i)\s-(enc|encodedcommand)\s</field>
+    <description>Sysmon: Encoded PowerShell command execution on $(host)</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="100505" level="8">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^windows_sysmon$</field>
+    <field name="event_id">^1$</field>
+    <field name="command_line" type="pcre2">(?i)(mimikatz|procdump|sekurlsa)</field>
+    <description>Legacy Signature: Known credential dump tool name on $(host)</description>
+    <mitre>
+      <id>T1003</id>
+    </mitre>
+  </rule>
+
+  <rule id="100506" level="7">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^windows_sysmon$</field>
+    <field name="event_id">^1$</field>
+    <field name="parent_image" type="pcre2">(?i)w3wp\.exe$</field>
+    <field name="image" type="pcre2">(?i)(cmd|powershell|pwsh)\.exe$</field>
+    <description>Suspicious IIS Worker (w3wp.exe) spawned shell process on $(host)</description>
+    <mitre>
+      <id>T1505.003</id>
+    </mitre>
+  </rule>
+
+  <rule id="100507" level="8">
+    <if_sid>100500</if_sid>
+    <field name="log_source">^cowrie_honeypot$</field>
+    <description>Cowrie SSH Honeypot interaction from $(src_ip) as $(username) on $(host)</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1059.004</id>
+    </mitre>
+  </rule>
+
+</group>

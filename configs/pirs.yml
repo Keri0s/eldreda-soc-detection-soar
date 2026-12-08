@@ -1,0 +1,75 @@
+# Eldreda v3.0 — Operationalized PIR-as-Code (Forrester Wave ETI Q3 2026)
+# Mục tiêu: Chuyển lớp Threat Intel & Priority từ tĩnh sang ưu tiên động theo khẩu vị rủi ro tổ chức.
+# Engine nạp hot-reload lock-free qua ArcSwap và tự động TỪ CHỐI luật catch-all (hosts & ttps đều rỗng).
+
+version: "1.0"
+organization: "Eldreda-Enterprise-SOC"
+
+rules:
+  - pir_id: "PIR-001"
+    name: "Bảo vệ Crown Jewels trước khai thác ứng dụng & thực thi mã"
+    description: "Mọi dấu hiệu T1190, T1059.001 hoặc T1505.003 nhắm vào máy chủ sinh tử đều nâng thẳng lên P0Critical."
+    target_hosts:
+      - "DB-PAYMENT-01"
+      - "DC-CORP-01"
+      - "WEB-PROD-01"
+    target_ttps:
+      - "T1190"
+      - "T1059.001"
+      - "T1505.003"
+    floor_priority: "P0Critical"
+    risk_weight: 40
+    enabled: true
+
+  - pir_id: "PIR-002"
+    name: "Leo thang đặc quyền Cloud IAM, lộ S3 & tắt CloudTrail"
+    description: "Áp dụng toàn hệ thống AWS cho nhóm kỹ thuật phá hoại kiểm soát đám mây trọng yếu."
+    target_hosts: []
+    target_ttps:
+      - "T1098"
+      - "T1530"
+      - "T1562.008"
+      - "T1562.007"
+      - "T1496"
+    floor_priority: "P0Critical"
+    risk_weight: 50
+    enabled: true
+
+  - pir_id: "PIR-003"
+    name: "Tấn công chủ động vào bẫy Honeypot & Edge WAF"
+    description: "Ưu tiên xử lý nhanh khi kẻ tấn công chạm tầng phòng thủ chủ động ở vùng DMZ."
+    target_hosts:
+      - "cowrie-honeypot"
+      - "edge-waf"
+    target_ttps:
+      - "T1110"
+      - "T1059.004"
+      - "T1190"
+    floor_priority: "P1High"
+    risk_weight: 30
+    enabled: true
+
+  - pir_id: "PIR-004"
+    name: "Phòng thủ Indirect Prompt Injection (OWASP-LLM01)"
+    description: "Mọi dấu hiệu thao túng SLM/AI SOC đều bắt buộc nâng mức P0Critical để kích hoạt Override an toàn."
+    target_hosts: []
+    target_ttps:
+      - "OWASP-LLM01"
+    floor_priority: "P0Critical"
+    risk_weight: 50
+    enabled: true
+
+  - pir_id: "PIR-005"
+    name: "Phát hiện LSASS Memory Dump qua Comsvcs.dll và Scheduled Task hoặc Regsvr32 Squiblydoo"
+    description: "Phát hiện LSASS memory dumping qua rundll32.exe lạm dụng comsvcs.dll (MiniDump / #24), tạo Scheduled Task đáng ngờ gọi LOLBins, và thực thi proxy Regsvr32 qua scriptlet từ xa hoặc scrobj.dll (Squiblydoo)."
+    target_hosts:
+      - "DB-PAYMENT-01"
+      - "WEB-FIN-01"
+    target_ttps:
+      - "T1003.001"
+      - "T1053.005"
+      - "T1218.010"
+      - "T1021.002"
+    floor_priority: "P0Critical"
+    risk_weight: 45
+    enabled: true

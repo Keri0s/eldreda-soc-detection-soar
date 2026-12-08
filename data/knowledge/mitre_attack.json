@@ -1,0 +1,32 @@
+{
+  "T1190": {
+    "name": "Exploit Public-Facing Application",
+    "tactic": "Initial Access",
+    "description": "Adversaries may attempt to exploit vulnerabilities in Internet-facing software to gain initial access.",
+    "mitigation": "Patch vulnerable public services, implement Web Application Firewall (WAF), segment network."
+  },
+  "T1059.004": {
+    "name": "Command and Scripting Interpreter: Unix Shell",
+    "tactic": "Execution",
+    "description": "Adversaries may abuse Unix shell commands and scripts for execution on compromised systems.",
+    "mitigation": "Disable unused interpreters, implement strict process monitoring and application whitelisting."
+  },
+  "T1046": {
+    "name": "Network Service Discovery",
+    "tactic": "Discovery",
+    "description": "Adversaries may attempt to get a listing of services running on remote hosts to identify vulnerable targets.",
+    "mitigation": "Rate-limit connection requests, monitor network telemetry for abnormal scanning patterns."
+  },
+  "T1110": {
+    "name": "Brute Force",
+    "tactic": "Credential Access",
+    "description": "Adversaries may use brute force techniques to attempt credential guessing and gain access.",
+    "mitigation": "Account lockout policies, multi-factor authentication (MFA), rate limiting."
+  },
+  "T1083": {
+    "name": "File and Directory Discovery",
+    "tactic": "Discovery",
+    "description": "Adversaries may enumerate files and directories or search in specific locations for sensitive data.",
+    "mitigation": "Enforce strict access controls and least-privilege file permissions."
+  }
+}

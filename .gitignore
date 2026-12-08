@@ -1,0 +1,50 @@
+# Local AI Models & ONNX Cache (downloaded on Drive D)
+.models/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+env/
+
+# Runtime Databases, Vector Indexes & Binary Archives
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.wal
+data/topology_kuzu_db
+data/topology_kuzu_db*
+data/knowledge/chroma_db/
+data/archive_parquet/
+data/purple_logs/
+data/cases/**/wazuh_alerts.jsonl
+data/cases/case03/lakehouse_out/
+data/real_datasets/
+
+# Internal Training Guides, Interview Notes & Raw Research (Kept Local Only)
+AGENTS.md
+docs/career/
+docs/labs_archive/
+docs/research/HANDOFF_TO_BUILDER.md
+docs/research/notes/README.md
+docs/investigations/CASE_01_BRIEFING.md
+docs/investigations/CASE_02_BRIEFING.md
+docs/investigations/CASE_03_BRIEFING.md
+docs/investigations/CASE_04_REAL_WORLD_VALIDATION.md
+
+# Data / Temp
+*.log
+
+# Rust Build Artifacts & Cargo Cache
+target/
+.cargo-cache/
+
+# Raw heavy research files (PDFs, slides, screenshots from Research Chat)
+docs/research/raw/*
+!docs/research/raw/.gitkeep

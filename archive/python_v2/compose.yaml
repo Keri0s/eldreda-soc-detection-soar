@@ -1,0 +1,106 @@
+services:
+  # Service 1: Ollama Server (Chạy mô hình AI cục bộ với GPU NVIDIA)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: log_analyst_ollama
+    ports:
+      # Chỉ lắng nghe trên localhost (127.0.0.1) để Windows Defender Firewall không cảnh báo mạng công cộng
+      - "127.0.0.1:11434:11434"
+    volumes:
+      # Mount thư mục lưu model ra ổ D để không chiếm ổ C
+      - ./.models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # Service 2: Python Application (Chứa code Parser, RAG và Agent)
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: log_analyst_app
+    volumes:
+      # Mount toàn bộ code dự án vào /app để sửa code ở Windows là container nhận ngay (hot-reload)
+      - .:/app
+      - ./.models/chroma_cache:/root/.cache/chroma
+    environment:
+      - PYTHONPATH=/app
+      - OLLAMA_HOST=http://ollama:11434
+      - MODEL_NAME=qwen2.5:3b
+    depends_on:
+      - ollama
+    stdin_open: true
+    tty: true
+
+  # Service 3: Mock CTI REST API Server (Dành cho Lab 2 & Lab 4 Thực hành API)
+  cti_server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: log_analyst_cti_server
+    command: python src/mock_cti_server.py
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONPATH=/app
+    restart: unless-stopped
+  # Service 4: Central SOC Ingest API (FastAPI)
+  api_server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: log_analyst_api_server
+    command: uvicorn src.api_server:app --host 0.0.0.0 --port 8001 --reload
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - .:/app
+      - ./.models/chroma_cache:/root/.cache/chroma
+    environment:
+      - PYTHONPATH=/app
+    restart: unless-stopped
+
+  # Service 5: Edge Log Shipper (Fluent Bit với Disk Buffer + Gzip)
+  fluent_bit:
+    image: fluent/fluent-bit:3.2
+    container_name: log_analyst_fluent_bit
+    volumes:
+      - ./configs/fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./configs/fluent-bit/parsers.conf:/fluent-bit/etc/parsers.conf:ro
+      - ./data:/logs:ro
+    depends_on:
+      - api_server
+    restart: unless-stopped
+  # Service 6: Prometheus (Thu thập SOC & Latency Metrics mỗi 5 giây)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: log_analyst_prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api_server
+    restart: unless-stopped
+
+  # Service 7: Grafana (Live SOC Monitoring Dashboard)
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: log_analyst_grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped

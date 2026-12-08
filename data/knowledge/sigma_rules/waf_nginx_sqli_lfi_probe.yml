@@ -1,0 +1,20 @@
+title: Nginx Edge WAF SQLi, LFI or XSS Probe
+id: b8d2e3f4-5a6b-4c7d-9e0f-2b3c4d5e6f7a
+status: test
+description: Detects SQL Injection, Path Traversal/LFI, or XSS attack payloads reaching Nginx Edge WAF
+author: Kerios
+date: 2026-11-30
+tags:
+    - attack.initial_access
+    - attack.t1190
+logsource:
+    product: nginx
+    service: waf
+detection:
+    selection_sqli_lfi:
+        http.url|re:
+            - '(?i)(union(\s|%20)+select|%27|\bor(\s|%20)+1=1|\.\./\.\./|/etc/passwd|<script>)'
+    condition: selection_sqli_lfi
+falsepositives:
+    - Authorized internal vulnerability scanner
+level: high

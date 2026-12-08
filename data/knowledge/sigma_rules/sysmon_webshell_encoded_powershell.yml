@@ -1,0 +1,31 @@
+title: Suspicious WebShell Spawn or Encoded PowerShell Execution
+id: e3f1a2b4-7c8d-4e9f-a1b2-3c4d5e6f7a8b
+status: test
+description: Detects web server processes spawning shells or PowerShell executing encoded/obfuscated commands
+author: Kerios
+date: 2026-11-29
+tags:
+    - attack.execution
+    - attack.t1059.001
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    product: windows
+    category: process_creation
+detection:
+    selection_webshell:
+        ParentImage|contains:
+            - 'w3wp.exe'
+            - 'nginx'
+        Image|contains:
+            - 'powershell.exe'
+            - 'cmd.exe'
+    selection_encoded_ps:
+        CommandLine|re:
+            - '(?i)-(e|ec|enc|encodedcommand)\s+[A-Za-z0-9+/=]{8,}'
+            - '(?i)invoke-expression|\biex\b|downloadstring'
+            - '(?i)comsvcs\.dll.*minidump|sekurlsa::logonpasswords'
+    condition: 1 of selection_*
+falsepositives:
+    - Legitimate administrative automation scripts
+level: critical

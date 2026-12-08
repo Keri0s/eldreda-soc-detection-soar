@@ -1,0 +1,26 @@
+title: AWS S3 Bucket Public Access Exposure Attempt
+id: d0f4a5b6-7c8d-4e9f-b1a2-4d5e6f7a8b9c
+status: test
+description: Detects CloudTrail API events disabling S3 Public Access Block or modifying bucket ACLs/policies
+author: Kerios
+date: 2026-11-30
+tags:
+    - attack.collection
+    - attack.t1530
+logsource:
+    product: aws
+    service: cloudtrail
+detection:
+    selection_s3_expose:
+        eventSource: 's3.amazonaws.com'
+        eventName|contains:
+            - 'DeleteBucketPublicAccessBlock'
+            - 'PutBucketPolicy'
+            - 'PutBucketAcl'
+    filter_error:
+        errorCode|re: '.+'
+    condition: selection_s3_expose and not filter_error
+
+falsepositives:
+    - Intentional static website bucket provisioning approved by Cloud Security
+level: high

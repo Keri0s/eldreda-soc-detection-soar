@@ -1,0 +1,34 @@
+title: SQL Injection 
+id: 91aa5fd9-2598-4b86-b23c-5efd9a2baa00
+status: test
+description: Detect when the attack exfiltrating data
+references:
+    - https://attack.mitre.org/techniques/T1190/
+modified: 2026-11-24
+author: Kerios
+date: 24-11-2026
+
+tags:
+    - attack.initial_access
+    - attack.t1190
+logsource:
+    product: suricata
+    service: eve
+detection:
+    selection_sqli:
+        http.url|contains:
+            - 'UNION'
+            - 'SELECT'
+            - '%27'
+    selection_success:
+        http.status: 200
+    filter_scanner:
+        src_ip: '192.168.1.50'
+        http.http_user_agent|contains:
+            - 'Nessus'
+            - 'Acunetix'
+    condition: selection_sqli and selection_success and not filter_scanner
+falsepositives:
+    - Authorized internal penetration testing or vulnerability scanning
+    - Legitimate web requests containing apostrophes or SQL keywords in user input
+level: critical

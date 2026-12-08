@@ -1,0 +1,6 @@
+#!/bin/sh
+WAZUH_PY="/var/ossec/framework/python/bin/python3"
+if [ ! -x "$WAZUH_PY" ]; then
+    WAZUH_PY="python3"
+fi
+exec "$WAZUH_PY" /var/ossec/integrations/custom-eldreda.py "$@"

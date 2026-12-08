@@ -1,0 +1,84 @@
+<!-- Custom Detection Rules authored by SOC Analyst (Rule IDs 100601 - 100699) -->
+<group name="local,custom_soc_detections,">
+
+  <!-- Rule giữ chỗ mặc định để Wazuh nạp file XML hợp lệ. Sau Chặng 1 bạn sẽ tự viết các luật thật tại đây (IDs 100601 - 100699). -->
+  <rule id="100601" level="12">
+    <if_sid>100500</if_sid>
+    <field name="command_line" type="pcre2">(?i)comsvcs\.dll.*(#24|minidump)</field>
+    <description>LSASS memory dumping detected via comsvcs.dll MiniDump on $(host) by $(user)</description>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="100602" level="12">
+    <if_sid>100500</if_sid>
+    <field name="image" type="pcre2">(?i)\\(schtasks|regsvr32)\.exe$</field>
+    <field name="command_line" type="pcre2">(?i)(schtasks.*\/create.*(regsvr32|rundll32|mshta|powershell)|regsvr32.*(\/i:http|scrobj\.dll))</field>
+    <description>Suspicious Scheduled Task creation with LOLBin or Regsvr32 Squiblydoo execution on $(host) by $(user)</description>
+    <mitre>
+      <id>T1053.005</id>
+      <id>T1218.010</id>
+    </mitre>
+  </rule>
+  <rule id="100603" level="12">
+    <if_sid>100500</if_sid>
+    <field name="log_source" type="pcre2">^windows_security$</field>
+    <field name="event_id" type="pcre2">^(4624|4672)$</field>
+    <field name="logon_type" type="pcre2">^3$</field>
+    <field name="src_ip" type="pcre2">^10\.0\.10\.15$</field>
+    <field name="host" type="pcre2">^DB-PAYMENT-01$</field>
+    <description>Lateral Movement $(target_user) $(src_ip) $(host)</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+  </rule>
+  <rule id="100604" level="12">
+    <if_sid>100500</if_sid>
+    <field name="log_source" type="pcre2">^windows_sysmon$</field>
+    <field name="event_id" type="pcre2">^1$</field>
+    <field name="parent_image" type="pcre2">(?i)\\services\.exe$</field>
+    <field name="image" type="pcre2">(?i)\\cmd\.exe$</field>
+    <field name="command_line" type="pcre2">(?i)\\\\[^\\\s]+\\(ADMIN|C)\$</field>
+    <description>Possible Service Execution (T1569.002): services.exe spawned cmd.exe or executed via ADMIN$/C$ share</description>
+    <mitre>
+      <id>T1569.002</id>
+    </mitre>
+  </rule>
+  <rule id="100605" level="12">
+    <if_sid>100500</if_sid>
+    <field name="command_line" type="pcre2">(?i)(Set-MpPreference\b.*-?DisableRealtimeMonitoring\b|Add-MpPreference\b.*-?ExclusionPath\b)</field>
+    <description>Possible Defense Evasion (T1562.001): Windows Defender disabled or exclusion path added</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+  <rule id="100606" level="12">
+    <if_sid>100500</if_sid>
+    <field name="image" type="pcre2">(?i)\\ntdsutil\.exe$</field>
+    <field name="command_line" type="pcre2">(?i)(\bifm\b|\b(ac|active|a)\s+(i|instance|in)\s+ntds(cr|create)\s+(fu|full)\b)</field>
+    <description>Possible Credential Dumping (T1003.003): Active Directory database extraction via ntdsutil.exe</description>
+    <mitre>
+      <id>T1003.003</id>
+    </mitre>
+  </rule>
+  <rule id="100607" level="12">
+    <if_sid>100500</if_sid>
+    <field name="image" type="pcre2">(?i)\\wevtutil\.exe$</field>
+    <field name="command_line" type="pcre2">(?i)\b(cl|clear-log)\b</field>
+    <description>Possible Indicator Removal (T1070.001): Windows Event Log cleared via wevtutil.exe</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 100608: Bắt sự kiện Security Audit Log bị xóa (Windows Security Event ID 1102) -->
+  <rule id="100608" level="12">
+    <if_sid>100500</if_sid>
+    <field name="event_id">^1102$</field>
+    <description>Indicator Removal (T1070.001): Windows Security Audit Log was cleared (Event ID 1102)</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+  </rule>
+</group>

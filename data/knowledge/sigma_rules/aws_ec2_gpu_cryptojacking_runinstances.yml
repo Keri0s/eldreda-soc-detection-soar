@@ -1,0 +1,28 @@
+title: AWS EC2 Unauthorized GPU Instance Launch (Potential Cryptojacking)
+id: 9e4a3b68-2f7c-4c39-b420-1a8f7e6d5c03
+status: experimental
+description: Detects RunInstances API calls launching GPU-accelerated EC2 instance families (g5, g4dn, p3, p4) commonly abused for resource hijacking, while avoiding alerts on standard instances like t3.medium.
+references:
+    - https://attack.mitre.org/techniques/T1496/
+author: Kerios
+date: 2026/12/05
+tags:
+    - attack.impact
+    - attack.t1496
+logsource:
+    product: aws
+    service: cloudtrail
+detection:
+    selection_event:
+        eventSource: 'ec2.amazonaws.com'
+        eventName: 'RunInstances'
+    selection_gpu_nested:
+        requestParameters.instanceType|re: '(?i)^(g5|g4dn|p3|p4[a-z]*)\.'
+    selection_gpu_raw:
+        requestParameters|re: '(?i)\b(g5|g4dn|p3|p4[a-z]*)\.[a-z0-9]+'
+    filter_error:
+        errorCode|re: '.+'
+    condition: selection_event and (selection_gpu_nested or selection_gpu_raw) and not filter_error
+falsepositives:
+    - Approved ML/AI training workloads provisioning GPU compute instances
+level: high

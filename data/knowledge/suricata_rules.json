@@ -1,0 +1,58 @@
+{
+  "2100498": {
+    "signature": "GPL SQL Injection Attempt",
+    "category": "Web Application Attack",
+    "mitre_technique": "T1190",
+    "severity_hint": "High",
+    "fp_conditions": [
+      "Vulnerability scan tool (Acunetix, Nessus) run by authorized security team",
+      "WAF already blocked request with 403 or server replied with 404/500 without leaking data",
+      "Parameter contains apostrophes in legitimate user input (e.g., O'Connor)"
+    ],
+    "playbook": "Check HTTP response code. If 200 and response body contains DB schema or data, escalate to Incident Response. Otherwise, verify WAF rule block."
+  },
+  "2024897": {
+    "signature": "ET EXPLOIT Apache Log4j RCE Attempt (CVE-2021-44228)",
+    "category": "Remote Code Execution",
+    "mitre_technique": "T1190",
+    "severity_hint": "Critical",
+    "fp_conditions": [
+      "Mass internet scanner hitting random endpoints without matching Java backend",
+      "Reverse proxy or firewall drops outbound LDAP/RMI connections"
+    ],
+    "playbook": "Inspect target server architecture. Check if target system is running Java. Verify whether target made outbound connections to attacker IP on ports 389, 1389, or 8888."
+  },
+  "2002758": {
+    "signature": "ET WEB_SERVER /etc/passwd Access Attempt",
+    "category": "Web Application Attack",
+    "mitre_technique": "T1083",
+    "severity_hint": "High",
+    "fp_conditions": [
+      "Static web page returning 404 Not Found",
+      "Web server running on Windows OS (not applicable for /etc/passwd)"
+    ],
+    "playbook": "Check target OS. If Windows, close as False Positive / Ineffective. If Linux and HTTP status is 200 with 'root:x:0:0' in response, escalate as Active Compromise."
+  },
+  "2001219": {
+    "signature": "ET SCAN Potential SSH Brute Force / Scan",
+    "category": "Attempted Information Leak",
+    "mitre_technique": "T1110",
+    "severity_hint": "Medium",
+    "fp_conditions": [
+      "Internal automated backup script or Ansible tower logging in with SSH key",
+      "Single failed login followed by successful key auth"
+    ],
+    "playbook": "Check SSH authentication logs. Count failed attempts within 5 minutes. If > 10 failed attempts from external IP, trigger automated IP block on edge firewall."
+  },
+  "2014757": {
+    "signature": "ET WEB_SPECIFIC_APPS phpMyAdmin setup.php access",
+    "category": "Web Application Attack",
+    "mitre_technique": "T1083",
+    "severity_hint": "Medium",
+    "fp_conditions": [
+      "Target server does not have phpMyAdmin installed (returns 404)",
+      "Automated worm scanning all public IPs"
+    ],
+    "playbook": "Check if target runs phpMyAdmin. If target returns 404, label as Automated Noise (Low priority). If 200, verify phpMyAdmin setup access control."
+  }
+}
