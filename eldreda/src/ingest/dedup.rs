@@ -99,14 +99,14 @@ impl Deduplicator {
     pub fn check_and_record(&self, event: &NormalizedSecurityEvent) -> bool {
         self.total_received.fetch_add(1, Ordering::Relaxed);
         let key = Self::fingerprint(event);
-        let now = event.timestamp;   
+        let now = event.timestamp;
         let is_dup = {
             if let Some(last_seen) = self.seen.get(&key) {
                 let elapsed = (now - *last_seen).num_seconds();
                 elapsed >= 0 && elapsed < self.window_secs
             } else {
                 false
-            }                                                                                                                                                                
+            }
         };
         if is_dup {
             self.total_deduplicated.fetch_add(1, Ordering::Relaxed);
@@ -169,13 +169,20 @@ mod tests {
 
         let mut passed = 0;
         for i in 0..50u64 {
-            let evt = make_sqli_event(1000 + i, 40000 + i as u16, base_ts + Duration::seconds((i % 10) as i64));
+            let evt = make_sqli_event(
+                1000 + i,
+                40000 + i as u16,
+                base_ts + Duration::seconds((i % 10) as i64),
+            );
             if !dedup.check_and_record(&evt) {
                 passed += 1;
             }
         }
 
-        assert_eq!(passed, 1, "50 gói lặp trong 10s chỉ được phép cho lọt 1 gói đại diện");
+        assert_eq!(
+            passed, 1,
+            "50 gói lặp trong 10s chỉ được phép cho lọt 1 gói đại diện"
+        );
         assert_eq!(dedup.total_received(), 50);
         assert_eq!(dedup.total_deduplicated(), 49);
         assert!((dedup.reduction_rate() - 98.0).abs() < 0.01);
@@ -190,8 +197,17 @@ mod tests {
         let second_within_window = make_sqli_event(2, 41002, t0 + Duration::seconds(30));
         let third_after_window = make_sqli_event(3, 41003, t0 + Duration::seconds(65));
 
-        assert!(!dedup.check_and_record(&first), "Lần đầu tiên phải được ghi nhận");
-        assert!(dedup.check_and_record(&second_within_window), "Sau 30s vẫn trong cửa sổ 60s -> bị drop");
-        assert!(!dedup.check_and_record(&third_after_window), "Sau 65s đã hết cửa sổ -> phải cho đi tiếp");
+        assert!(
+            !dedup.check_and_record(&first),
+            "Lần đầu tiên phải được ghi nhận"
+        );
+        assert!(
+            dedup.check_and_record(&second_within_window),
+            "Sau 30s vẫn trong cửa sổ 60s -> bị drop"
+        );
+        assert!(
+            !dedup.check_and_record(&third_after_window),
+            "Sau 65s đã hết cửa sổ -> phải cho đi tiếp"
+        );
     }
 }

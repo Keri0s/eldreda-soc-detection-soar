@@ -53,8 +53,8 @@ impl ColdParquetArchiver {
                     .map_err(|e| format!("Lỗi tạo thư mục Parquet: {e}"))?;
             }
         }
-        let file = File::create(output_path)
-            .map_err(|e| format!("Không tạo được file Parquet: {e}"))?;
+        let file =
+            File::create(output_path).map_err(|e| format!("Không tạo được file Parquet: {e}"))?;
         let mut writer = ArrowWriter::try_new(file, batch.schema(), Some(props))
             .map_err(|e| format!("Lỗi khởi tạo ArrowWriter: {e}"))?;
         writer
@@ -95,17 +95,59 @@ impl ColdParquetArchiver {
             Field::new("analyst_note", DataType::Utf8, true),
         ]);
 
-        let event_ids = StringArray::from(records.iter().map(|r| r.event_id.as_str()).collect::<Vec<_>>());
-        let timestamps = StringArray::from(records.iter().map(|r| r.timestamp.as_str()).collect::<Vec<_>>());
+        let event_ids = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.event_id.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let timestamps = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.timestamp.as_str())
+                .collect::<Vec<_>>(),
+        );
         let hosts = StringArray::from(records.iter().map(|r| r.host.as_str()).collect::<Vec<_>>());
-        let verdicts = StringArray::from(records.iter().map(|r| r.verdict.as_str()).collect::<Vec<_>>());
-        let priorities = StringArray::from(records.iter().map(|r| r.priority.as_str()).collect::<Vec<_>>());
-        let confidences = Float64Array::from(records.iter().map(|r| r.confidence_score).collect::<Vec<_>>());
-        let mitres = StringArray::from(records.iter().map(|r| r.mitre_technique.as_str()).collect::<Vec<_>>());
-        let summaries = StringArray::from(records.iter().map(|r| r.summary.as_str()).collect::<Vec<_>>());
-        let tiers = StringArray::from(records.iter().map(|r| r.tier_resolved.as_str()).collect::<Vec<_>>());
-        let pii_flags = BooleanArray::from(records.iter().map(|r| r.pii_masked).collect::<Vec<_>>());
-        let latencies = Float64Array::from(records.iter().map(|r| r.latency_ms).collect::<Vec<_>>());
+        let verdicts = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.verdict.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let priorities = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.priority.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let confidences = Float64Array::from(
+            records
+                .iter()
+                .map(|r| r.confidence_score)
+                .collect::<Vec<_>>(),
+        );
+        let mitres = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.mitre_technique.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let summaries = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.summary.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let tiers = StringArray::from(
+            records
+                .iter()
+                .map(|r| r.tier_resolved.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let pii_flags =
+            BooleanArray::from(records.iter().map(|r| r.pii_masked).collect::<Vec<_>>());
+        let latencies =
+            Float64Array::from(records.iter().map(|r| r.latency_ms).collect::<Vec<_>>());
         let overrides = StringArray::from(
             records
                 .iter()
@@ -199,19 +241,34 @@ impl ColdParquetArchiver {
 
         let columns: Vec<ArrayRef> = vec![
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.event_id.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.event_id.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.event_time.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.event_time.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.aws_region.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.aws_region.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.event_source.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.event_source.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.event_name.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.event_name.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
                 records
@@ -220,7 +277,10 @@ impl ColdParquetArchiver {
                     .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
-                records.iter().map(|r| r.user_type.as_str()).collect::<Vec<_>>(),
+                records
+                    .iter()
+                    .map(|r| r.user_type.as_str())
+                    .collect::<Vec<_>>(),
             )),
             Arc::new(StringArray::from(
                 records
@@ -284,7 +344,8 @@ mod tests {
                 },
                 confidence_score: 0.95,
                 mitre_technique: "T1190".to_string(),
-                summary: "Phát hiện lưu lượng quét hoặc tấn công SQL Injection qua cổng 80".to_string(),
+                summary: "Phát hiện lưu lượng quét hoặc tấn công SQL Injection qua cổng 80"
+                    .to_string(),
                 tier_resolved: "tier0_fast".to_string(),
                 pii_masked: false,
                 latency_ms: 0.05,
@@ -310,7 +371,10 @@ mod tests {
             .unwrap()
             .read_exact(&mut magic)
             .unwrap();
-        assert_eq!(&magic, b"PAR1", "File Parquet chuẩn bắt buộc mở đầu bằng magic bytes PAR1");
+        assert_eq!(
+            &magic, b"PAR1",
+            "File Parquet chuẩn bắt buộc mở đầu bằng magic bytes PAR1"
+        );
 
         let _ = std::fs::remove_file(&tmp_path);
     }

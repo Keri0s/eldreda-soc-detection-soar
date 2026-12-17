@@ -21,7 +21,7 @@ pub fn s3_partition_key(prefix: &str, ts: DateTime<Utc>, batch_id: &str) -> Stri
     if clean_prefix.is_empty() {
         return format!("year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet");
     }
-    return format!("{clean_prefix}/year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet");
+    format!("{clean_prefix}/year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet")
 }
 
 /// **TODO #2 của bạn:** Sinh câu lệnh SQL DDL tạo bảng ngoài (External Table) trên Amazon Athena
@@ -55,13 +55,8 @@ pub fn s3_partition_key(prefix: &str, ts: DateTime<Utc>, batch_id: &str) -> Stri
 ///         TBLPROPERTIES ('parquet.compression'='ZSTD');"
 ///    )
 ///    ```
-pub fn generate_athena_ddl(
-    database: &str,
-    table: &str,
-    s3_bucket: &str,
-    prefix: &str,
-) -> String {
-let clean_bucket = s3_bucket.trim_matches('/');
+pub fn generate_athena_ddl(database: &str, table: &str, s3_bucket: &str, prefix: &str) -> String {
+    let clean_bucket = s3_bucket.trim_matches('/');
     let clean_prefix = prefix.trim_matches('/');
     let location = if clean_prefix.is_empty() {
         format!("s3://{clean_bucket}/")

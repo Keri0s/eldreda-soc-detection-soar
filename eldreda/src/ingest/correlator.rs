@@ -78,26 +78,30 @@ impl CrossSourceCorrelator {
         }
         let mut signals = self.host_windows.entry(host.to_lowercase()).or_default();
         signals.retain(|s| (timestamp - s.timestamp).num_seconds().abs() <= self.window_secs);
-        for m in sigma_matches { 
+        for m in sigma_matches {
             signals.push(HostSignal {
                 event_id: event_id.to_string(),
                 timestamp,
                 matched_source: m.matched_source.clone(),
                 mitre_technique: m.mitre_technique.clone(),
-                rule_title: m.title.clone()
+                rule_title: m.title.clone(),
             });
         }
-        let net_hit = signals.iter().find(|s| s.matched_source == "suricata" && s.mitre_technique == "T1190");
-        let endp_hit = signals.iter().find(|s| s.matched_source == "sysmon_process" && s.mitre_technique == "T1059.001");
+        let net_hit = signals
+            .iter()
+            .find(|s| s.matched_source == "suricata" && s.mitre_technique == "T1190");
+        let endp_hit = signals
+            .iter()
+            .find(|s| s.matched_source == "sysmon_process" && s.mitre_technique == "T1059.001");
         if let (Some(net), Some(endp)) = (net_hit, endp_hit) {
-            Some(CorrelatedIncident { 
-                host: host.to_string(), 
-                verdict: "CONFIRMED_COMPROMISE".to_string(), 
-                priority: Priority::P0Critical, 
-                network_event_id: net.event_id.clone(), 
-                endpoint_event_id: endp.event_id.clone(), 
-                attack_chain: vec![net.mitre_technique.clone(), endp.mitre_technique.clone()], 
-                detected_at: timestamp, 
+            Some(CorrelatedIncident {
+                host: host.to_string(),
+                verdict: "CONFIRMED_COMPROMISE".to_string(),
+                priority: Priority::P0Critical,
+                network_event_id: net.event_id.clone(),
+                endpoint_event_id: endp.event_id.clone(),
+                attack_chain: vec![net.mitre_technique.clone(), endp.mitre_technique.clone()],
+                detected_at: timestamp,
             })
         } else {
             None
@@ -162,7 +166,12 @@ mod tests {
             .ingest_and_correlate("WEB-PROD-01", t0, "evt-net-01", &[net_match])
             .is_none());
         assert!(corr
-            .ingest_and_correlate("WS-HR-05", t0 + Duration::seconds(4), "evt-sysmon-02", &[endp_match])
+            .ingest_and_correlate(
+                "WS-HR-05",
+                t0 + Duration::seconds(4),
+                "evt-sysmon-02",
+                &[endp_match]
+            )
             .is_none());
     }
 

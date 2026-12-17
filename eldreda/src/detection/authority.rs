@@ -71,7 +71,9 @@ impl CompiledResponseAuthorityPolicy {
             return Err("default_auto_ttl_secs không được vượt quá max_auto_ttl_secs".to_string());
         }
         if raw.max_auto_ttl_secs > 86_400 {
-            return Err("TỪ CHỐI max_auto_ttl_secs > 86400s (24h) để tránh khóa IP vĩnh viễn".to_string());
+            return Err(
+                "TỪ CHỐI max_auto_ttl_secs > 86400s (24h) để tránh khóa IP vĩnh viễn".to_string(),
+            );
         }
 
         let mut protected_cidrs = Vec::with_capacity(raw.protected_cidrs.len());
@@ -126,7 +128,7 @@ impl CompiledResponseAuthorityPolicy {
     ///    ```
     /// 2. Kiểm tra thiếu bằng chứng (`ctx.sigma_hit_count == 0 && !ctx.has_correlated_incident`):
     ///    ➔ Trả `AuthorityDecision` với `authority_tier: AuthorityTier::Recommend`, `allowed_ttl_secs: None`,
-    ///       `reason: "Chưa đủ bằng chứng Sigma/Correlation -> chỉ đề xuất (RECOMMEND)".to_string()`.
+    ///    `reason: "Chưa đủ bằng chứng Sigma/Correlation -> chỉ đề xuất (RECOMMEND)".to_string()`.
     /// 3. Guardrail Protected Asset / CIDR:
     ///    `let is_protected = ip.is_loopback() || ip.is_unspecified() || self.protected_cidrs.iter().any(|net| net.contains(&ip));`
     ///    Nếu `is_protected` ➔ BẮT BUỘC hạ về `AuthorityTier::PrepareHitl`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
@@ -134,30 +136,36 @@ impl CompiledResponseAuthorityPolicy {
     /// 4. Evidence Gate cho `AutoExecute`:
     ///    Nếu `ctx.has_correlated_incident || self.is_zero_fp_source(ctx.source_tag) || ctx.sigma_hit_count >= self.min_sigma_hits_for_auto || ctx.pir_risk_score >= 40`:
     ///    ➔ Trả `AuthorityTier::AutoExecute`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
-    ///       `reason: "Đủ bằng chứng đa tầng ngoài Protected CIDR -> AUTO_EXECUTE kèm TTL".to_string()`.
+    ///    `reason: "Đủ bằng chứng đa tầng ngoài Protected CIDR -> AUTO_EXECUTE kèm TTL".to_string()`.
     ///    Ngược lại:
     ///    ➔ Trả `AuthorityTier::PrepareHitl`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
-    ///       `reason: "Mới có tín hiệu đơn lẻ -> PREPARE_HITL chờ SOC Analyst xác nhận".to_string()`.
+    ///    `reason: "Mới có tín hiệu đơn lẻ -> PREPARE_HITL chờ SOC Analyst xác nhận".to_string()`.
     pub fn decide(&self, ctx: &EvidenceContext<'_>) -> AuthorityDecision {
         let Ok(ip) = ctx.target_ip.parse::<IpAddr>() else {
             return AuthorityDecision {
                 policy_id: self.policy_id.clone(),
                 authority_tier: AuthorityTier::Recommend,
                 allowed_ttl_secs: None,
-                reason: format!("IP mục tiêu '{}' không hợp lệ -> chỉ đề xuất", ctx.target_ip),
+                reason: format!(
+                    "IP mục tiêu '{}' không hợp lệ -> chỉ đề xuất",
+                    ctx.target_ip
+                ),
                 target_ip: ctx.target_ip.to_string(),
             };
         };
-        if ctx.sigma_hit_count == 0 && !ctx.has_correlated_incident{
+        if ctx.sigma_hit_count == 0 && !ctx.has_correlated_incident {
             return AuthorityDecision {
                 policy_id: self.policy_id.clone(),
                 authority_tier: AuthorityTier::Recommend,
                 allowed_ttl_secs: None,
-                reason: "Chưa đủ bằng chứng Sigma/Correlation -> chỉ đề xuất (RECOMMEND)".to_string(),
+                reason: "Chưa đủ bằng chứng Sigma/Correlation -> chỉ đề xuất (RECOMMEND)"
+                    .to_string(),
                 target_ip: ctx.target_ip.to_string(),
             };
         }
-        let is_protected = ip.is_loopback() || ip.is_unspecified() || self.protected_cidrs.iter().any(|net| net.contains(&ip));
+        let is_protected = ip.is_loopback()
+            || ip.is_unspecified()
+            || self.protected_cidrs.iter().any(|net| net.contains(&ip));
         if is_protected {
             return AuthorityDecision {
                 policy_id: self.policy_id.clone(),
@@ -167,22 +175,27 @@ impl CompiledResponseAuthorityPolicy {
                 target_ip: ctx.target_ip.to_string(),
             };
         }
-        if ctx.has_correlated_incident || self.is_zero_fp_source(ctx.source_tag) || ctx.sigma_hit_count >= self.min_sigma_hits_for_auto || ctx.pir_risk_score >= 40 {
+        if ctx.has_correlated_incident
+            || self.is_zero_fp_source(ctx.source_tag)
+            || ctx.sigma_hit_count >= self.min_sigma_hits_for_auto
+            || ctx.pir_risk_score >= 40
+        {
             return AuthorityDecision {
                 policy_id: self.policy_id.clone(),
                 authority_tier: AuthorityTier::AutoExecute,
                 allowed_ttl_secs: Some(self.default_auto_ttl_secs),
-                reason: "Đủ bằng chứng đa tầng ngoài Protected CIDR -> AUTO_EXECUTE kèm TTL".to_string(),
+                reason: "Đủ bằng chứng đa tầng ngoài Protected CIDR -> AUTO_EXECUTE kèm TTL"
+                    .to_string(),
                 target_ip: ctx.target_ip.to_string(),
             };
         }
-        return AuthorityDecision {
+        AuthorityDecision {
             policy_id: self.policy_id.clone(),
             authority_tier: AuthorityTier::PrepareHitl,
             allowed_ttl_secs: Some(self.default_auto_ttl_secs),
             reason: "Mới có tín hiệu đơn lẻ -> PREPARE_HITL chờ SOC Analyst xác nhận".to_string(),
             target_ip: ctx.target_ip.to_string(),
-        };
+        }
     }
 }
 

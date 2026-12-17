@@ -45,18 +45,35 @@ impl CompiledTier0Policy {
     pub fn compile_and_validate(raw: RawTier0Policy) -> Result<Self, String> {
         let mut authorized_scanners = Vec::new();
         for cidr_str in &raw.authorized_scanner_cidrs {
-            let net: IpNet = cidr_str.parse().map_err(|e| format!("CIDR khong hop le '{cidr_str}': {e}"))?;
+            let net: IpNet = cidr_str
+                .parse()
+                .map_err(|e| format!("CIDR khong hop le '{cidr_str}': {e}"))?;
             if net.prefix_len() == 0 {
                 return Err(format!("Tu choi CIDR wildcard qua rong: '{cidr_str}'"));
             }
             authorized_scanners.push(net);
         }
         if raw.max_failed_logons_threshold == 0 {
-                return Err("max_failed_logons_threshold phải > 0".to_string());
+            return Err("max_failed_logons_threshold phải > 0".to_string());
         }
-        let scanner_user_agents_lower = raw.authorized_scanner_user_agents.into_iter().map(|s| s.to_lowercase()).collect();
-        let crown_jewel_hosts_lower = raw.crown_jewel_hosts.into_iter().map(|s| s.to_lowercase()).collect();
-        return Ok(Self { version: raw.version, policy_name: raw.policy_name, authorized_scanners, scanner_user_agents_lower, crown_jewel_hosts_lower, max_failed_logons_threshold: raw.max_failed_logons_threshold })
+        let scanner_user_agents_lower = raw
+            .authorized_scanner_user_agents
+            .into_iter()
+            .map(|s| s.to_lowercase())
+            .collect();
+        let crown_jewel_hosts_lower = raw
+            .crown_jewel_hosts
+            .into_iter()
+            .map(|s| s.to_lowercase())
+            .collect();
+        Ok(Self {
+            version: raw.version,
+            policy_name: raw.policy_name,
+            authorized_scanners,
+            scanner_user_agents_lower,
+            crown_jewel_hosts_lower,
+            max_failed_logons_threshold: raw.max_failed_logons_threshold,
+        })
     }
 
     /// **TODO #2 của bạn:** Xác thực máy quét nội bộ hợp lệ (chống giả mạo User-Agent từ bên ngoài).
@@ -65,28 +82,31 @@ impl CompiledTier0Policy {
     /// 1. Parse IP nguồn: `let Ok(ip) = src_ip.parse::<IpAddr>() else { return false; };`
     /// 2. Kiểm tra IP có nằm trong bất kỳ dải CIDR nào không:
     ///    `let ip_allowed = self.authorized_scanners.iter().any(|net| net.contains(&ip));`
-    /// 3. Kiểm tra User-Agent (nếu `None` trả `false`, nếu `Some(ua)` thì chuyển `.to_lowercase()` rồi check `.contains(allowed)`):
-    ///    ```rust
-
-    ///    ```
+    /// 3. Kiểm tra User-Agent (nếu `None` trả `false`, nếu `Some(ua)` thì chuyển `.to_lowercase()` rồi check `.contains(allowed)`).
     /// 4. Trả về `ip_allowed && ua_allowed` (bắt buộc khớp ĐỒNG THỜI cả hai!)
     pub fn is_authorized_scanner(&self, src_ip: &str, user_agent: Option<&str>) -> bool {
-        let Ok(ip) = src_ip.parse::<IpAddr>() else { return false; };
+        let Ok(ip) = src_ip.parse::<IpAddr>() else {
+            return false;
+        };
         let ip_allowed = self.authorized_scanners.iter().any(|net| net.contains(&ip));
         let ua_allowed = match user_agent {
             Some(ua) => {
                 let ua_lower = ua.to_lowercase();
-                self.scanner_user_agents_lower.iter().any(|allowed| ua_lower.contains(allowed))
+                self.scanner_user_agents_lower
+                    .iter()
+                    .any(|allowed| ua_lower.contains(allowed))
             }
             None => false,
         };
-        return ip_allowed && ua_allowed
+        ip_allowed && ua_allowed
     }
 
     /// Kiểm tra host có nằm trong danh sách máy chủ trọng yếu (Crown Jewels) hay không.
     pub fn is_crown_jewel(&self, host: &str) -> bool {
         let host_lower = host.to_lowercase();
-        self.crown_jewel_hosts_lower.iter().any(|h| h == &host_lower)
+        self.crown_jewel_hosts_lower
+            .iter()
+            .any(|h| h == &host_lower)
     }
 }
 
@@ -109,8 +129,12 @@ impl PolicyStore {
 
     /// Đọc trực tiếp từ file YAML trên đĩa.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let content = std::fs::read_to_string(path.as_ref())
-            .map_err(|e| format!("Không đọc được file policy '{}': {e}", path.as_ref().display()))?;
+        let content = std::fs::read_to_string(path.as_ref()).map_err(|e| {
+            format!(
+                "Không đọc được file policy '{}': {e}",
+                path.as_ref().display()
+            )
+        })?;
         Self::from_yaml(&content)
     }
 
@@ -151,7 +175,8 @@ max_failed_logons_threshold: 10
 
     #[test]
     fn test_load_real_repo_tier0_policies_yaml() {
-        let policy_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
+        let policy_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
         let store = PolicyStore::from_file(&policy_path)
             .expect("Phải nạp được configs/tier0_policies.yml thật của dự án");
         let current = store.current();
@@ -208,7 +233,9 @@ max_failed_logons_threshold: 10
     #[test]
     fn test_hot_reload_valid_yaml_swaps_atomically() {
         let store = PolicyStore::from_yaml(BASE_VALID_YAML).expect("Base YAML phải hợp lệ");
-        assert!(!store.current().is_authorized_scanner("10.99.0.10", Some("QualysGuard")));
+        assert!(!store
+            .current()
+            .is_authorized_scanner("10.99.0.10", Some("QualysGuard")));
 
         let updated_yaml = r#"
 version: "2.0"

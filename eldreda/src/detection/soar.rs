@@ -61,10 +61,22 @@ impl SoarBlocklist {
         now: DateTime<Utc>,
         policy: &CompiledTier0Policy,
     ) -> Result<bool, String> {
-        let parsed_ip: IpAddr = ip.parse().map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;
-        if parsed_ip.is_loopback() || parsed_ip.is_unspecified() { return Ok(false); }
-        if policy.authorized_scanners.iter().any(|net| net.contains(&parsed_ip)) { return Ok(false); }
-        if ttl_secs <= 0 { return Err("TTL phải > 0 giây để tránh chặn vĩnh viễn IP động!".to_string()); }
+        let parsed_ip: IpAddr = ip
+            .parse()
+            .map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;
+        if parsed_ip.is_loopback() || parsed_ip.is_unspecified() {
+            return Ok(false);
+        }
+        if policy
+            .authorized_scanners
+            .iter()
+            .any(|net| net.contains(&parsed_ip))
+        {
+            return Ok(false);
+        }
+        if ttl_secs <= 0 {
+            return Err("TTL phải > 0 giây để tránh chặn vĩnh viễn IP động!".to_string());
+        }
         let normalized_ip = parsed_ip.to_string();
         let entry = BlockEntry {
             ip: normalized_ip.clone(),
@@ -115,7 +127,10 @@ impl SoarBlocklist {
         rollback_reason: &str,
         now: DateTime<Utc>,
     ) -> Result<RollbackVerification, String> {
-        let normalized_ip = ip.parse::<IpAddr>().map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?.to_string();
+        let normalized_ip = ip
+            .parse::<IpAddr>()
+            .map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?
+            .to_string();
         let was_blocked = self.entries.remove(&normalized_ip).is_some();
         self.sync_nginx_file(now)?;
         let still_blocked_after_rollback = self.is_blocked(&normalized_ip, now);
@@ -167,8 +182,12 @@ impl SoarBlocklist {
             }
         }
         let content = self.render_nginx_deny_conf(now);
-        std::fs::write(path, content)
-            .map_err(|e| format!("Không ghi được file WAF blocklist '{}': {e}", path.display()))
+        std::fs::write(path, content).map_err(|e| {
+            format!(
+                "Không ghi được file WAF blocklist '{}': {e}",
+                path.display()
+            )
+        })
     }
 }
 
@@ -201,7 +220,14 @@ max_failed_logons_threshold: 10
         let t0 = Utc::now();
 
         let blocked = soar
-            .block_ip("172.28.0.99", "Cowrie Intrusion", "rule-cowrie-01", 900, t0, &policy)
+            .block_ip(
+                "172.28.0.99",
+                "Cowrie Intrusion",
+                "rule-cowrie-01",
+                900,
+                t0,
+                &policy,
+            )
             .expect("Chặn IP kẻ tấn công phải thành công");
         assert!(blocked);
         assert!(soar.is_blocked("172.28.0.99", t0 + Duration::seconds(10)));
@@ -218,15 +244,25 @@ max_failed_logons_threshold: 10
         let t0 = Utc::now();
 
         // Loopback 127.0.0.1 và Unspecified 0.0.0.0 -> tuyệt đối không tự chặn (chống Self-DoS)
-        assert!(!soar.block_ip("127.0.0.1", "Loopback", "r1", 900, t0, &policy).unwrap());
-        assert!(!soar.block_ip("0.0.0.0", "Any", "r1", 900, t0, &policy).unwrap());
+        assert!(!soar
+            .block_ip("127.0.0.1", "Loopback", "r1", 900, t0, &policy)
+            .unwrap());
+        assert!(!soar
+            .block_ip("0.0.0.0", "Any", "r1", 900, t0, &policy)
+            .unwrap());
 
         // Authorized scanner trong Policy -> tuyệt đối không chặn
-        assert!(!soar.block_ip("192.168.1.50", "Scanner", "r1", 900, t0, &policy).unwrap());
-        assert!(!soar.block_ip("10.200.0.42", "Scanner CIDR", "r1", 900, t0, &policy).unwrap());
+        assert!(!soar
+            .block_ip("192.168.1.50", "Scanner", "r1", 900, t0, &policy)
+            .unwrap());
+        assert!(!soar
+            .block_ip("10.200.0.42", "Scanner CIDR", "r1", 900, t0, &policy)
+            .unwrap());
 
         // TTL <= 0 -> từ chối
-        assert!(soar.block_ip("198.51.100.55", "No TTL", "r1", 0, t0, &policy).is_err());
+        assert!(soar
+            .block_ip("198.51.100.55", "No TTL", "r1", 0, t0, &policy)
+            .is_err());
     }
 
     #[test]

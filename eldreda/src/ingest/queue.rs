@@ -79,18 +79,27 @@ impl PriorityAlertQueue {
             sigma_matches,
             correlated_incident,
         };
-        let mut guard = self.heap.lock().expect("PriorityAlertQueue mutex bị poisoned");
+        let mut guard = self
+            .heap
+            .lock()
+            .expect("PriorityAlertQueue mutex bị poisoned");
         guard.push(item);
         seq
     }
 
     pub fn pop(&self) -> Option<PrioritizedAlert> {
-        let mut guard = self.heap.lock().expect("PriorityAlertQueue mutex bị poisoned");
+        let mut guard = self
+            .heap
+            .lock()
+            .expect("PriorityAlertQueue mutex bị poisoned");
         guard.pop()
     }
 
     pub fn len(&self) -> usize {
-        let guard = self.heap.lock().expect("PriorityAlertQueue mutex bị poisoned");
+        let guard = self
+            .heap
+            .lock()
+            .expect("PriorityAlertQueue mutex bị poisoned");
         guard.len()
     }
 

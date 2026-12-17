@@ -92,7 +92,9 @@ impl CompiledPirRule {
         } else {
             mitre_techniques.iter().any(|t| {
                 let t_up = t.to_uppercase();
-                self.target_ttps_upper.iter().any(|target| t_up.contains(target))
+                self.target_ttps_upper
+                    .iter()
+                    .any(|target| t_up.contains(target))
             })
         };
         host_ok && ttp_ok
@@ -227,8 +229,12 @@ impl PirStore {
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let content = std::fs::read_to_string(path.as_ref())
-            .map_err(|e| format!("Không đọc được file PIRs '{}': {e}", path.as_ref().display()))?;
+        let content = std::fs::read_to_string(path.as_ref()).map_err(|e| {
+            format!(
+                "Không đọc được file PIRs '{}': {e}",
+                path.as_ref().display()
+            )
+        })?;
         Self::from_yaml(&content)
     }
 
@@ -252,8 +258,8 @@ mod tests {
     #[test]
     fn test_load_real_repo_pirs_yaml() {
         let pir_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/pirs.yml");
-        let store = PirStore::from_file(&pir_path)
-            .expect("Phải nạp được configs/pirs.yml thật của dự án");
+        let store =
+            PirStore::from_file(&pir_path).expect("Phải nạp được configs/pirs.yml thật của dự án");
         let current = store.current();
         assert_eq!(current.version, "1.0");
         assert_eq!(current.organization, "Eldreda-Enterprise-SOC");

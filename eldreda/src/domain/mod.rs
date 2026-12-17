@@ -53,7 +53,7 @@ impl SysmonProcessCreate {
     pub fn is_suspicious_webserver_spawn(&self) -> bool {
         let parent = self.parent_image.to_lowercase();
         let child = self.image.to_lowercase();
-        let is_web_parent  = parent.contains("w3wp.exe") || parent.contains("nginx");
+        let is_web_parent = parent.contains("w3wp.exe") || parent.contains("nginx");
         let is_shell_child = child.contains("powershell.exe") || child.contains("cmd.exe");
         is_web_parent && is_shell_child
     }

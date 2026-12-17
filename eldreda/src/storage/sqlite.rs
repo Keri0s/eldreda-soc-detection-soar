@@ -196,10 +196,16 @@ impl SqliteAuditStore {
         new_verdict: &str,
         note: &str,
     ) -> Result<usize, String> {
-        if !matches!(new_verdict, "TRUE_POSITIVE" | "FALSE_POSITIVE" | "BENIGN_PROBE" | "SUSPICIOUS") {
+        if !matches!(
+            new_verdict,
+            "TRUE_POSITIVE" | "FALSE_POSITIVE" | "BENIGN_PROBE" | "SUSPICIOUS"
+        ) {
             return Err(format!("Nhãn override không hợp lệ: {new_verdict}"));
         }
-        let conn = self.conn.lock().map_err(|e| format!("Lỗi khóa SQLite Mutex: {e}"))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| format!("Lỗi khóa SQLite Mutex: {e}"))?;
         let updated = conn.execute(
             "UPDATE audit_verdicts SET analyst_override = ?1, analyst_note = ?2 WHERE event_id = ?3",
             params![new_verdict, note, event_id],

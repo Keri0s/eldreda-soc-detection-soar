@@ -42,7 +42,9 @@ pub fn apply_ioc_ttl_decay(
     let effective_score = (decayed * 100.0).round() / 100.0;
     let is_expired = age > ttl_days;
     IocDecayResult {
-        base_score, age_days: age, effective_score,
+        base_score,
+        age_days: age,
+        effective_score,
         ioc_status: if is_expired {
             IocStatus::HistoricalExpired
         } else {

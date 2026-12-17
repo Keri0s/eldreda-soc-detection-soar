@@ -225,12 +225,8 @@ fn run_benchmark(total_events: usize) -> Result<(), String> {
         }
         let matches = sigma.evaluate(evt, &policy);
         sigma_hits_total += matches.len();
-        let incident = correlator.ingest_and_correlate(
-            evt.host_key(),
-            evt.timestamp,
-            &evt.event_id,
-            &matches,
-        );
+        let incident =
+            correlator.ingest_and_correlate(evt.host_key(), evt.timestamp, &evt.event_id, &matches);
         if incident.is_some() {
             correlated_hits += 1;
         }
@@ -364,7 +360,11 @@ fn run_export_cloud_lakehouse(
         let cloud_context = match &evt.payload {
             TelemetryPayload::AwsCloudTrail(ct) => format!(
                 "{} {} ({}) | actor={} | src={}",
-                ct.event_source, ct.event_name, ct.aws_region, ct.user_identity_arn, ct.source_ip_address
+                ct.event_source,
+                ct.event_name,
+                ct.aws_region,
+                ct.user_identity_arn,
+                ct.source_ip_address
             ),
             _ => format!("host={}", evt.host),
         };
@@ -460,7 +460,10 @@ fn run_export_cloud_lakehouse(
     }
 
     if total_events == 0 {
-        return Err(format!("File '{}' không có sự kiện nào", input_path.display()));
+        return Err(format!(
+            "File '{}' không có sự kiện nào",
+            input_path.display()
+        ));
     }
 
     println!("=== ELDREDA v3.0 — CLOUD PARQUET LAKEHOUSE EXPORT ===");
@@ -508,7 +511,12 @@ fn run_export_cloud_lakehouse(
     println!("CREATE DATABASE IF NOT EXISTS eldreda_soc;\n");
     println!(
         "{}\n",
-        generate_athena_ddl("eldreda_soc", "audit_verdicts", s3_bucket, "parquet-archive")
+        generate_athena_ddl(
+            "eldreda_soc",
+            "audit_verdicts",
+            s3_bucket,
+            "parquet-archive"
+        )
     );
     println!(
         "{}\n",
@@ -539,7 +547,10 @@ fn event_brief_snippet(evt: &NormalizedSecurityEvent) -> String {
             format!("{} | cmd={}", p.image, p.command_line)
         }
         TelemetryPayload::WindowsSecurity(w) => {
-            format!("EID={} | user={} | ip={:?}", w.event_id, w.target_user, w.src_ip)
+            format!(
+                "EID={} | user={} | ip={:?}",
+                w.event_id, w.target_user, w.src_ip
+            )
         }
         TelemetryPayload::AwsCloudTrail(ct) => format!(
             "{}:{} ({}) | err={:?} | ip={}",
@@ -590,7 +601,8 @@ fn run_evaluate_ocsf(input_rel: &str) -> Result<(), String> {
         let matches = sigma.evaluate(&evt, &policy);
         if !matches.is_empty() {
             alerted_events += 1;
-            let mitre_refs: Vec<&str> = matches.iter().map(|m| m.mitre_technique.as_str()).collect();
+            let mitre_refs: Vec<&str> =
+                matches.iter().map(|m| m.mitre_technique.as_str()).collect();
             let base_prio = if matches.iter().any(|m| m.severity == Severity::Critical) {
                 Priority::P0Critical
             } else {
@@ -616,7 +628,9 @@ fn run_evaluate_ocsf(input_rel: &str) -> Result<(), String> {
                     entry.success_hits += 1;
                 }
                 if entry.samples.len() < 2 {
-                    entry.samples.push(format!("{} -> {}", evt.event_id, snippet));
+                    entry
+                        .samples
+                        .push(format!("{} -> {}", evt.event_id, snippet));
                 }
             }
         }
@@ -693,7 +707,8 @@ fn flush_month_bucket(
             "flaws-raw/year={}/month={}/day=01/cloudtrail_p{seq:03}.parquet",
             bucket.year, bucket.month
         ));
-        let st = ColdParquetArchiver::archive_cloudtrail_to_parquet(&bucket.raw_cloudtrail, &ct_out)?;
+        let st =
+            ColdParquetArchiver::archive_cloudtrail_to_parquet(&bucket.raw_cloudtrail, &ct_out)?;
         *parquet_files_written += 1;
         *parquet_bytes_written += st.parquet_bytes;
         bucket.raw_cloudtrail.clear();
@@ -710,8 +725,12 @@ fn run_ingest_cloudtrail_archive(
     let archive_path = resolve_repo_path(archive_rel);
     let out_root = resolve_output_path(out_dir_rel);
     if out_root.exists() {
-        std::fs::remove_dir_all(&out_root)
-            .map_err(|e| format!("Không dọn được thư mục xuất cũ '{}': {e}", out_root.display()))?;
+        std::fs::remove_dir_all(&out_root).map_err(|e| {
+            format!(
+                "Không dọn được thư mục xuất cũ '{}': {e}",
+                out_root.display()
+            )
+        })?;
     }
 
     let policy = PolicyStore::from_file(resolve_repo_path("configs/tier0_policies.yml"))?.current();

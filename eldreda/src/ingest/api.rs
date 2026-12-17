@@ -71,16 +71,10 @@ pub struct StatsResponse {
 /// **TODO #3 của bạn:** Giải nén Gzip (nếu Fluent Bit gửi `Content-Encoding: gzip`) và parse JSON thành danh sách sự kiện OCSF.
 ///
 /// Gợi ý từng bước:
-/// 1. Kiểm tra header `Content-Encoding` có chứa `"gzip"` (không phân biệt hoa/thường):
-///    ```rust
-
-///    ```
+/// 1. Kiểm tra header `Content-Encoding` có chứa `"gzip"` (không phân biệt hoa/thường).
 /// 2. Nếu `is_gzip == true`: tạo `let mut decompressed = Vec::new();`, dùng `GzDecoder::new(body).read_to_end(&mut decompressed)`
 ///    (lỗi thì trả `Err(format!("Lỗi giải nén Gzip: {e}"))`). Ngược lại giữ nguyên `body`.
-/// 3. Parse thành `serde_json::Value` trước để nhận cả 1 object đơn lẻ lẫn mảng batch `[ {...}, {...} ]`:
-///    ```rust
-
-///    ```
+/// 3. Parse thành `serde_json::Value` trước để nhận cả 1 object đơn lẻ lẫn mảng batch `[ {...}, {...} ]`.
 pub fn decode_ingest_body(
     headers: &HeaderMap,
     body: &[u8],
@@ -95,14 +89,17 @@ pub fn decode_ingest_body(
             .read_to_end(&mut decompressed)
             .map_err(|e| format!("Lỗi giải nén Gzip: {e}"))?;
         &decompressed
-    }else {
+    } else {
         body
     };
-    let val: serde_json::Value = serde_json::from_slice(raw_slice).map_err(|e| format!("JSON không hợp lệ: {e}"))?;
+    let val: serde_json::Value =
+        serde_json::from_slice(raw_slice).map_err(|e| format!("JSON không hợp lệ: {e}"))?;
     if val.is_array() {
-        serde_json::from_value::<Vec<NormalizedSecurityEvent>>(val).map_err(|e| format!("Lỗi schema mảng OCSF: {e}"))
+        serde_json::from_value::<Vec<NormalizedSecurityEvent>>(val)
+            .map_err(|e| format!("Lỗi schema mảng OCSF: {e}"))
     } else {
-        let single = serde_json::from_value::<NormalizedSecurityEvent>(val).map_err(|e| format!("Lỗi schema sự kiện OCSF: {e}"))?;
+        let single = serde_json::from_value::<NormalizedSecurityEvent>(val)
+            .map_err(|e| format!("Lỗi schema sự kiện OCSF: {e}"))?;
         Ok(vec![single])
     }
 }
@@ -128,7 +125,11 @@ async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<StatsResponse
 
 async fn metrics_handler(
     State(state): State<Arc<AppState>>,
-) -> (StatusCode, [(axum::http::header::HeaderName, &'static str); 1], String) {
+) -> (
+    StatusCode,
+    [(axum::http::header::HeaderName, &'static str); 1],
+    String,
+) {
     let body = state.metrics.render_prometheus(
         state.deduplicator.total_received(),
         state.deduplicator.total_deduplicated(),
@@ -213,19 +214,16 @@ async fn ingest_handler(
         let is_critical_crown_jewel =
             policy.is_crown_jewel(event.host_key()) && event.severity == Severity::Critical;
 
-        let base_priority =
-            if incident.is_some() || has_prompt_injection || is_critical_crown_jewel {
-                Priority::P0Critical
-            } else if !matches.is_empty() || event.severity == Severity::High {
-                Priority::P1High
-            } else {
-                Priority::P2Normal
-            };
+        let base_priority = if incident.is_some() || has_prompt_injection || is_critical_crown_jewel
+        {
+            Priority::P0Critical
+        } else if !matches.is_empty() || event.severity == Severity::High {
+            Priority::P1High
+        } else {
+            Priority::P2Normal
+        };
 
-        let matched_ttps: Vec<&str> = matches
-            .iter()
-            .map(|m| m.mitre_technique.as_str())
-            .collect();
+        let matched_ttps: Vec<&str> = matches.iter().map(|m| m.mitre_technique.as_str()).collect();
         let pir_eval = pirs.evaluate(base_priority, event.host_key(), &matched_ttps);
         let priority = pir_eval.effective_priority;
 
@@ -237,9 +235,11 @@ async fn ingest_handler(
         // SOAR Active Containment theo TSRO Bounded Authority (chỉ AUTO_EXECUTE khi Evidence Gate mở khóa)
         if !matches.is_empty() {
             let source_target = match &event.payload {
-                TelemetryPayload::CowrieHoneypot(c) => {
-                    Some(("cowrie_honeypot", c.src_ip.as_str(), "Cowrie Honeypot Intrusion (Zero-FP)"))
-                }
+                TelemetryPayload::CowrieHoneypot(c) => Some((
+                    "cowrie_honeypot",
+                    c.src_ip.as_str(),
+                    "Cowrie Honeypot Intrusion (Zero-FP)",
+                )),
                 TelemetryPayload::WafNginxEvent(w) => {
                     Some(("waf_nginx", w.src_ip.as_str(), "WAF SQLi/LFI Attack"))
                 }
@@ -287,19 +287,19 @@ async fn hitl_override_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<HitlOverrideRequest>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let rows_updated = match state.audit_store.apply_analyst_override(
-        &req.event_id,
-        &req.new_verdict,
-        &req.note,
-    ) {
-        Ok(n) => n,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "status": "error", "error": err })),
-            );
-        }
-    };
+    let rows_updated =
+        match state
+            .audit_store
+            .apply_analyst_override(&req.event_id, &req.new_verdict, &req.note)
+        {
+            Ok(n) => n,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "status": "error", "error": err })),
+                );
+            }
+        };
 
     let mut rollback: Option<RollbackVerification> = None;
     if matches!(req.new_verdict.as_str(), "FALSE_POSITIVE" | "BENIGN_PROBE") {
@@ -372,24 +372,28 @@ mod tests {
     use tower::ServiceExt;
 
     fn make_test_state() -> Arc<AppState> {
-        let policy_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
+        let policy_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
         let pir_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/pirs.yml");
         let authority_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/response_authority.yml");
         let sigma_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/knowledge/sigma_rules");
 
         Arc::new(AppState {
-            policy_store: PolicyStore::from_file(&policy_path).expect("Phải nạp được tier0_policies.yml"),
+            policy_store: PolicyStore::from_file(&policy_path)
+                .expect("Phải nạp được tier0_policies.yml"),
             pir_store: PirStore::from_file(&pir_path).expect("Phải nạp được pirs.yml"),
             authority_store: ResponseAuthorityStore::from_file(&authority_path)
                 .expect("Phải nạp được response_authority.yml"),
-            sigma_engine: MultiSourceSigmaEngine::from_dir(&sigma_dir).expect("Phải nạp được sigma_rules"),
+            sigma_engine: MultiSourceSigmaEngine::from_dir(&sigma_dir)
+                .expect("Phải nạp được sigma_rules"),
             deduplicator: Deduplicator::new(60),
             queue: PriorityAlertQueue::new(),
             correlator: CrossSourceCorrelator::new(300),
             metrics: EldredaMetrics::new(),
             soar_blocklist: SoarBlocklist::new(None),
-            audit_store: SqliteAuditStore::open_in_memory().expect("Phải tạo được SQLite in-memory"),
+            audit_store: SqliteAuditStore::open_in_memory()
+                .expect("Phải tạo được SQLite in-memory"),
         })
     }
 
@@ -489,7 +493,9 @@ max_failed_logons_threshold: 5
                     signature_id: 2100498,
                     signature: "GPL SQL Injection Attempt".to_string(),
                     http_status: Some(200),
-                    payload_printable: Some("UNION SELECT username, password FROM users".to_string()),
+                    payload_printable: Some(
+                        "UNION SELECT username, password FROM users".to_string(),
+                    ),
                     http_url: Some("/search?q=%27%20UNION%20SELECT%20password".to_string()),
                     http_user_agent: Some("sqlmap/1.8".to_string()),
                 }),
@@ -536,8 +542,14 @@ max_failed_logons_threshold: 5
         assert_eq!(parsed.deduplicated, 0);
         assert_eq!(parsed.sigma_hits, 2);
         assert_eq!(parsed.correlated_incidents.len(), 1);
-        assert_eq!(parsed.correlated_incidents[0].verdict, "CONFIRMED_COMPROMISE");
-        assert_eq!(parsed.correlated_incidents[0].attack_chain, vec!["T1190", "T1059.001"]);
+        assert_eq!(
+            parsed.correlated_incidents[0].verdict,
+            "CONFIRMED_COMPROMISE"
+        );
+        assert_eq!(
+            parsed.correlated_incidents[0].attack_chain,
+            vec!["T1190", "T1059.001"]
+        );
 
         // Xác nhận sự kiện P0 đứng ngay đầu hàng đợi xử lý
         let first_pop = state.queue.pop().unwrap();
@@ -693,7 +705,9 @@ max_failed_logons_threshold: 5
                     .method("POST")
                     .uri("/api/v1/ingest")
                     .header("content-type", "application/json")
-                    .body(Body::from(serde_json::to_vec(&internal_cowrie_evt).unwrap()))
+                    .body(Body::from(
+                        serde_json::to_vec(&internal_cowrie_evt).unwrap(),
+                    ))
                     .unwrap(),
             )
             .await

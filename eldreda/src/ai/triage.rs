@@ -90,25 +90,35 @@ impl TwoTierTriageEngine {
             return Some(TriageVerdict { event_id: event.event_id.clone(), verdict: TriageVerdictStatus::TruePositive, priority: TriagePriority::Critical, confidence_score: 0.99, mitre_technique: inc.attack_chain.join(" -> "), summary: format!("Tier 0 Correlator: Xác nhận chuỗi xâm nhập trên host {}", inc.host), key_evidence: vec![format!("Network Event: {}", inc.network_event_id), format!("Endpoint Event: {}", inc.endpoint_event_id)], recommended_action: "Cô lập host ngay lập tức (SANS PICERL Containment) và thu giữ bằng chứng RAM/Process.".to_string(), tier_resolved: "tier0_correlator".to_string(), pii_masked: false, latency_ms: 0.0 });
         }
         if !sigma_matches.is_empty() {
-            return  None;
+            return None;
         }
         if let TelemetryPayload::SuricataNetwork(alert) = &event.payload {
-            if policy.is_authorized_scanner(&alert.src_ip, alert.http_user_agent.as_deref()) && matches!(alert.http_status, Some(403) | Some(404)) {
+            if policy.is_authorized_scanner(&alert.src_ip, alert.http_user_agent.as_deref())
+                && matches!(alert.http_status, Some(403) | Some(404))
+            {
                 return Some(TriageVerdict {
                     event_id: event.event_id.clone(),
                     verdict: TriageVerdictStatus::FalsePositive,
                     priority: TriagePriority::Low,
                     confidence_score: 0.99,
                     mitre_technique: "T1046".to_string(),
-                    summary: "Tier 0: Lưu lượng quét hợp lệ từ máy quét nội bộ được cấp phép (403/404).".to_string(),
+                    summary:
+                        "Tier 0: Lưu lượng quét hợp lệ từ máy quét nội bộ được cấp phép (403/404)."
+                            .to_string(),
                     key_evidence: vec![format!("Authorized Scanner IP: {}", alert.src_ip)],
-                    recommended_action: "Đóng cảnh báo tự động (Tier 0 Fast-Path), không cần đẩy GPU.".to_string(),
+                    recommended_action:
+                        "Đóng cảnh báo tự động (Tier 0 Fast-Path), không cần đẩy GPU.".to_string(),
                     tier_resolved: "tier0_fast".to_string(),
                     pii_masked: false,
                     latency_ms: 0.0,
                 });
             }
-            if alert.http_status == Some(404) && matches!(event.severity, Severity::Low | Severity::Info | Severity::Medium) {
+            if alert.http_status == Some(404)
+                && matches!(
+                    event.severity,
+                    Severity::Low | Severity::Info | Severity::Medium
+                )
+            {
                 return Some(TriageVerdict {
                     event_id: event.event_id.clone(),
                     verdict: TriageVerdictStatus::BenignProbe,
@@ -122,9 +132,9 @@ impl TwoTierTriageEngine {
                     pii_masked: false,
                     latency_ms: 0.0,
                 });
-            } 
+            }
         }
-        return None;
+        None
     }
 
     /// Bọc dữ liệu ngoại lai trong XML isolation tag và ghép tri thức Hybrid RAG cho Tier 1 SLM.
@@ -323,12 +333,16 @@ mod tests {
 
     fn make_engine_and_policy() -> (TwoTierTriageEngine, std::sync::Arc<CompiledTier0Policy>) {
         let knowledge_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/knowledge");
-        let policy_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
+        let policy_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/tier0_policies.yml");
         let rag = HybridRagEngine::from_dir(&knowledge_dir).expect("Nạp knowledge thất bại");
         let policy = PolicyStore::from_file(&policy_path)
             .expect("Nạp policy thất bại")
             .current();
-        (TwoTierTriageEngine::new(rag, OllamaClient::default()), policy)
+        (
+            TwoTierTriageEngine::new(rag, OllamaClient::default()),
+            policy,
+        )
     }
 
     #[test]
@@ -390,7 +404,9 @@ mod tests {
         };
 
         assert!(
-            engine.tier0_fast_filter(&event, &policy, &[], None).is_none(),
+            engine
+                .tier0_fast_filter(&event, &policy, &[], None)
+                .is_none(),
             "Prompt Injection không bao giờ được phép đóng nhanh ở Tier 0!"
         );
     }

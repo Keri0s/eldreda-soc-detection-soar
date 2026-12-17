@@ -138,7 +138,9 @@ pub fn tokenize(text: &str) -> Vec<String> {
 /// 3. Lấy căn bậc hai: `let denom = norm_a.sqrt() * norm_b.sqrt();`
 /// 4. Nếu `denom == 0.0` trả `0.0`, ngược lại trả `dot / denom`.
 pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() { return 0.0; }
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
     let mut dot = 0.0_f32;
     let mut norm_a = 0.0_f32;
     let mut norm_b = 0.0_f32;
@@ -149,7 +151,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     }
     let denom = norm_a.sqrt() * norm_b.sqrt();
     if denom == 0.0 {
-        return 0.0
+        return 0.0;
     }
     dot / denom
 }
@@ -329,8 +331,9 @@ pub fn load_knowledge_dir(dir: impl AsRef<Path>) -> Result<Vec<KnowledgeDoc>, St
                 .trim();
             let tags = extract_str_seq(val.get("tags")).join(" ");
             let fps = extract_str_seq(val.get("falsepositives")).join(" ");
-            let det = serde_json::to_string(val.get("detection").unwrap_or(&serde_yaml::Value::Null))
-                .unwrap_or_default();
+            let det =
+                serde_json::to_string(val.get("detection").unwrap_or(&serde_yaml::Value::Null))
+                    .unwrap_or_default();
 
             docs.push(KnowledgeDoc {
                 id: format!("sigma:{id}"),
@@ -353,7 +356,10 @@ pub fn load_knowledge_dir(dir: impl AsRef<Path>) -> Result<Vec<KnowledgeDoc>, St
                 .map_err(|e| format!("Lỗi đọc Playbook '{}': {e}", path.display()))?;
             let val: serde_yaml::Value = serde_yaml::from_str(&raw)
                 .map_err(|e| format!("Lỗi parse Playbook YAML '{}': {e}", path.display()))?;
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("playbook");
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("playbook");
             let pb_id = val
                 .get("playbook_id")
                 .and_then(|v| v.as_str())
@@ -379,8 +385,8 @@ pub fn load_knowledge_dir(dir: impl AsRef<Path>) -> Result<Vec<KnowledgeDoc>, St
     if mitre_path.is_file() {
         let raw = std::fs::read_to_string(&mitre_path)
             .map_err(|e| format!("Lỗi đọc '{}': {e}", mitre_path.display()))?;
-        let map: HashMap<String, MitreEntry> = serde_json::from_str(&raw)
-            .map_err(|e| format!("Lỗi parse mitre_attack.json: {e}"))?;
+        let map: HashMap<String, MitreEntry> =
+            serde_json::from_str(&raw).map_err(|e| format!("Lỗi parse mitre_attack.json: {e}"))?;
         let mut keys: Vec<_> = map.keys().cloned().collect();
         keys.sort();
         for tid in keys {
@@ -480,7 +486,10 @@ impl HybridRagEngine {
 
     pub fn from_dir(dir: impl AsRef<Path>) -> Result<Self, String> {
         let docs = load_knowledge_dir(dir)?;
-        Ok(Self::from_docs(docs, Box::new(SubwordSemanticEmbedder::default())))
+        Ok(Self::from_docs(
+            docs,
+            Box::new(SubwordSemanticEmbedder::default()),
+        ))
     }
 
     pub fn doc_count(&self) -> usize {
@@ -549,7 +558,11 @@ mod tests {
 
     #[test]
     fn test_rrf_ranks_doc_present_in_both_lists_highest() {
-        let vec_ranked = vec!["doc-a".to_string(), "doc-both".to_string(), "doc-c".to_string()];
+        let vec_ranked = vec![
+            "doc-a".to_string(),
+            "doc-both".to_string(),
+            "doc-c".to_string(),
+        ];
         let bm25_ranked = vec!["doc-b".to_string(), "doc-both".to_string()];
 
         let fused = reciprocal_rank_fusion(&vec_ranked, &bm25_ranked, 60.0);
@@ -569,12 +582,15 @@ mod tests {
             "Kho tri thức phải có >= 15 tài liệu (Sigma + Playbook + MITRE + Suricata)"
         );
 
-        let sqli_hits = rag.search("GPL SQL Injection Attempt SID 2100498 UNION SELECT T1190", 3);
+        let sqli_hits = rag.search(
+            "GPL SQL Injection Attempt SID 2100498 UNION SELECT T1190",
+            3,
+        );
         assert!(!sqli_hits.is_empty());
         assert!(
-            sqli_hits
-                .iter()
-                .any(|r| r.title.contains("SQL") || r.id.contains("2100498") || r.id.contains("T1190")),
+            sqli_hits.iter().any(|r| r.title.contains("SQL")
+                || r.id.contains("2100498")
+                || r.id.contains("T1190")),
             "Top 3 SQLi phải chứa tri thức SQLi/T1190/SID 2100498, nhận được: {:?}",
             sqli_hits.iter().map(|r| &r.id).collect::<Vec<_>>()
         );

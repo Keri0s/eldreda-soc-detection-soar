@@ -87,8 +87,8 @@ pub fn convert_raw_cloudtrail(
     raw: RawAwsCloudTrailRecord,
     fallback_idx: usize,
 ) -> (NormalizedSecurityEvent, CloudTrailRawRecord) {
-    let event_id = non_empty(raw.event_id.as_ref())
-        .unwrap_or_else(|| format!("ct-real-{fallback_idx:07}"));
+    let event_id =
+        non_empty(raw.event_id.as_ref()).unwrap_or_else(|| format!("ct-real-{fallback_idx:07}"));
 
     let timestamp: DateTime<Utc> = raw
         .event_time
@@ -111,7 +111,9 @@ pub fn convert_raw_cloudtrail(
                 .session_context
                 .as_ref()
                 .and_then(|sc| sc.session_issuer.as_ref())
-                .and_then(|iss| non_empty(iss.arn.as_ref()).or_else(|| non_empty(iss.user_name.as_ref())));
+                .and_then(|iss| {
+                    non_empty(iss.arn.as_ref()).or_else(|| non_empty(iss.user_name.as_ref()))
+                });
 
             let arn = non_empty(ui.arn.as_ref())
                 .or(issuer_arn)
@@ -293,7 +295,10 @@ fn extract_tar_entry_name(header: &[u8; 512]) -> String {
 
 /// Đọc streaming trực tiếp từ archive `.tar` (chứa các file `.json.gz` hoặc `.json` như `flaws_cloudtrail_logs.tar`),
 /// hoặc từ 1 file `.json.gz` / `.json` / `.jsonl` đơn lẻ mà không cần xả ra ổ cứng.
-pub fn stream_cloudtrail_from_path<F>(path: impl AsRef<Path>, mut on_record: F) -> Result<usize, String>
+pub fn stream_cloudtrail_from_path<F>(
+    path: impl AsRef<Path>,
+    mut on_record: F,
+) -> Result<usize, String>
 where
     F: FnMut(NormalizedSecurityEvent, CloudTrailRawRecord),
 {
@@ -389,13 +394,19 @@ where
 
         {
             let mut entry_take = reader.by_ref().take(size);
-            if is_regular && size > 0 && (name_lower.ends_with(".json.gz") || name_lower.ends_with(".gz")) {
+            if is_regular
+                && size > 0
+                && (name_lower.ends_with(".json.gz") || name_lower.ends_with(".gz"))
+            {
                 let mut gz = GzDecoder::new(&mut entry_take);
                 let mut decompressed = Vec::new();
                 gz.read_to_end(&mut decompressed)
                     .map_err(|e| format!("Lỗi giải nén entry '{entry_name}' trong tar: {e}"))?;
                 total_records += parse_cloudtrail_bytes(&decompressed, next_idx, on_record)?;
-            } else if is_regular && size > 0 && (name_lower.ends_with(".json") || name_lower.ends_with(".jsonl")) {
+            } else if is_regular
+                && size > 0
+                && (name_lower.ends_with(".json") || name_lower.ends_with(".jsonl"))
+            {
                 let mut buf = Vec::with_capacity(size as usize);
                 entry_take
                     .read_to_end(&mut buf)
@@ -490,7 +501,10 @@ mod tests {
             .unwrap_or("")
             .contains("ua=[aws-cli/1.11.47"));
 
-        assert_eq!(out[1].1.user_identity_arn, "arn:aws:iam::975426262029:role/level3");
+        assert_eq!(
+            out[1].1.user_identity_arn,
+            "arn:aws:iam::975426262029:role/level3"
+        );
         assert_eq!(out[1].1.error_code.as_deref(), Some("AccessDenied"));
     }
 
