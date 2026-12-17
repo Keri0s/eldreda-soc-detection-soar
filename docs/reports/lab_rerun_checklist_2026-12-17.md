@@ -1,6 +1,6 @@
 # Checklist chạy lại lab sau đợt vá bảo mật (2026-12-17)
 
-Đợt vá này thêm xác thực API bằng token, tách mạng Docker của purple-team lab và đổi IP. Code đã qua 90/90 test và `docker compose config`, nhưng **chưa chạy trên Docker thật**. Checklist này kiểm tra những gì test tự động không kiểm được. Ghi kết quả vào cột cuối mỗi bảng.
+Đợt vá này thêm xác thực API bằng token, tách mạng Docker của purple-team lab và đổi IP. Mạng: `dmz_net` (internal: redteam, WAF, Cowrie), `app_net` (internal: WAF, Juice Shop), `ingress_net` (WAF, Cowrie, chỉ để publish cổng ra host), `soc_net` (Eldreda, shipper, Prometheus, Grafana). Code đã qua 90/90 test và `docker compose config`, nhưng **chưa chạy trên Docker thật**. Checklist này kiểm tra những gì test tự động không kiểm được. Ghi kết quả vào cột cuối mỗi bảng.
 
 Chạy tất cả lệnh trong PowerShell tại `D:\Projects\Log_Analyst`. Khoảng 45–60 phút.
 
@@ -48,9 +48,9 @@ docker logs eldreda_purple_shipper --tail 5
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 1.1 | `compose ps` | 8 container `running` | |
-| 1.2 | Log `eldreda_rust_core` | Có dòng `đang lắng nghe tại http://0.0.0.0:8002`, không có lỗi thiếu token | |
-| 1.3 | Log `eldreda_purple_shipper` | Có dòng `Watching ... -> http://eldreda_core:8002/...`, không có `Missing ELDREDA_INGEST_TOKEN` | |
+| 1.1 | `compose ps` | 8 container `running` | ✅ 2026-12-17 |
+| 1.2 | Log `eldreda_rust_core` | Có dòng `đang lắng nghe tại http://0.0.0.0:8002`, không có lỗi thiếu token | ✅ |
+| 1.3 | Log `eldreda_purple_shipper` | Có dòng `Watching ... -> http://eldreda_core:8002/...`, không có `Missing ELDREDA_INGEST_TOKEN` | ✅ |
 
 ## 2. Xác thực API (5 phút)
 
@@ -63,10 +63,10 @@ Invoke-RestMethod http://127.0.0.1:8002/api/v1/stats -Headers $admin
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 2.1 | `/health` không token | `status: ok` | |
-| 2.2 | `/api/v1/stats` không token | `401` | |
-| 2.3 | `/api/v1/stats` với token sensor | `401` | |
-| 2.4 | `/api/v1/stats` với token admin | JSON có `queue_dropped` | |
+| 2.1 | `/health` không token | `status: ok` | ✅ 200 |
+| 2.2 | `/api/v1/stats` không token | `401` | ✅ |
+| 2.3 | `/api/v1/stats` với token sensor | `401` | ✅ |
+| 2.4 | `/api/v1/stats` với token admin | JSON có `queue_dropped` | ✅ |
 
 ## 3. Cô lập mạng (5 phút)
 
@@ -75,14 +75,20 @@ docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://198.51.
 docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://172.28.1.10:3000/     # Juice Shop trực tiếp
 docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://172.28.2.40:8002/health  # Eldreda
 docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://172.28.2.70:3000/     # Grafana
+docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://172.28.2.60:9090/-/healthy  # Prometheus
+docker exec redteam curl -s -m 3 -o /dev/null -w "%{http_code}`n" http://example.com/            # Internet
 ```
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 3.1 | redteam → WAF | `200` | |
-| 3.2 | redteam → Juice Shop trực tiếp | `000` (timeout, không tới được) | |
-| 3.3 | redteam → Eldreda | `000` | |
-| 3.4 | redteam → Grafana | `000` | |
+| 3.1 | redteam → WAF | `200` | ✅ |
+| 3.2 | redteam → Juice Shop trực tiếp | `000` (timeout, không tới được) | ✅ |
+| 3.3 | redteam → Eldreda | `000` | ✅ (lần 1 ❌ 200, xem ghi chú dưới) |
+| 3.4 | redteam → Grafana | `000` | ✅ (lần 1 ❌ 302) |
+| 3.5 | redteam → Prometheus | `000` | ✅ |
+| 3.6 | redteam → Internet | `000` | ✅ |
+
+> **Lần chạy đầu (2026-12-17):** khi `dmz_net` chưa phải `internal`, redteam đi qua gateway `198.51.100.1` của host tới `soc_net` (Eldreda `/health` 200, Grafana 302, Prometheus 200; API vẫn trả 401 khi không có token). Docker Desktop 29.9.2 không chặn route giữa các bridge network thường. Đã sửa: `dmz_net` là `internal: true`, WAF và Cowrie publish cổng qua `ingress_net` riêng, redteam cài công cụ lúc build (`configs/redteam/Dockerfile`).
 
 ## 4. Vòng khép kín: phát hiện → chặn → rollback (10 phút)
 
@@ -95,7 +101,7 @@ Start-Sleep 3; docker logs eldreda_purple_shipper --tail 3
 
 **4b. Chạm honeypot:** Cowrie là nguồn zero-FP, nên phải `AUTO_EXECUTE` và chặn `198.51.100.99`.
 ```powershell
-docker exec redteam sh -c "apk add --no-cache sshpass >/dev/null; sshpass -p wrongpass ssh -o StrictHostKeyChecking=no -p 2222 root@198.51.100.30 exit"
+docker exec redteam sshpass -p wrongpass ssh -o StrictHostKeyChecking=no -p 2222 root@198.51.100.30 exit
 Start-Sleep 5
 $bl = Invoke-RestMethod http://127.0.0.1:8002/api/v1/soar/blocklist -Headers $admin; $bl.blocked_ips
 Get-Content data\waf_blocklist.conf
@@ -115,16 +121,16 @@ Start-Sleep 3; docker exec redteam curl -s -o /dev/null -w "%{http_code}`n" http
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 4.1 | Shipper sau SQLi | `sigma_hits=1`, `active_count` = 0 | |
-| 4.2 | Sau SSH vào Cowrie | `blocked_ips` có `198.51.100.99` kèm `source_event_id`; file có `deny 198.51.100.99;` | |
-| 4.3 | redteam → WAF sau khi bị chặn | `403` (WAF reload trong khoảng 2 giây) | |
-| 4.4 | Override sai `event_id` | `409` | |
-| 4.5 | Override đúng `event_id` | `rollback.still_blocked_after_rollback: false` | |
-| 4.6 | redteam → WAF sau rollback | `200` | |
+| 4.1 | Shipper sau SQLi | `sigma_hits=1`, `active_count` = 0 | ✅ (dùng URI chưa gửi trong 60 s, nếu không event bị dedup) |
+| 4.2 | Sau SSH vào Cowrie | `blocked_ips` có `198.51.100.99` kèm `source_event_id`; file có `deny 198.51.100.99;` | ✅ TTL 900 s |
+| 4.3 | redteam → WAF sau khi bị chặn | `403` (WAF reload trong khoảng 2 giây) | ✅ |
+| 4.4 | Override sai `event_id` | `409` | ✅ |
+| 4.5 | Override đúng `event_id` | `rollback.still_blocked_after_rollback: false` | ✅ `rows_updated=1` |
+| 4.6 | redteam → WAF sau rollback | `200` | ✅ file về `0 active blocks` |
 
 ## 5. Hai giả định chưa kiểm chứng (10 phút)
 
-**5a. IP nguồn khi truy cập từ host.** `protected_cidrs` giả định kết nối từ host qua cổng publish (`127.0.0.1:2222`, `127.0.0.1:8088`) đi vào container với IP gateway `198.51.100.1`. Nếu sai, bạn có thể tự khóa mình khỏi lab.
+**5a. IP nguồn khi truy cập từ host.** `protected_cidrs` giả định kết nối từ host qua cổng publish (`127.0.0.1:2222`, `127.0.0.1:8088`) đi vào container với IP gateway của `ingress_net` (`172.28.3.1`, nằm trong `172.16.0.0/12`). Nếu sai, bạn có thể tự khóa mình khỏi lab.
 ```powershell
 ssh -o StrictHostKeyChecking=no -p 2222 root@127.0.0.1    # gõ mật khẩu bất kỳ, rồi 'exit'
 Start-Sleep 5
@@ -135,9 +141,9 @@ Get-Content data\purple_logs\cowrie\cowrie.json -Tail 3 | ConvertFrom-Json | Sel
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 5.1 | `src_ip` trong `cowrie.json` | `198.51.100.1` (ghi lại IP thực tế) | |
-| 5.2 | Blocklist sau SSH từ host | Không có IP của host | |
-| 5.3 | Host → `127.0.0.1:8088` | `200` | |
+| 5.1 | `src_ip` trong `cowrie.json` | `172.28.3.1` (ghi lại IP thực tế) | ✅ `172.28.3.1` |
+| 5.2 | Blocklist sau SSH từ host | Không có IP của host | ✅ login từ host vào audit dạng `sigma_pir_queue`, TSRO trả `PREPARE_HITL` (Protected CIDR) |
+| 5.3 | Host → `127.0.0.1:8088` | `200` | ✅ |
 
 Nếu 5.1 ra IP khác (ví dụ `172.x` hoặc `192.168.65.x`) mà vẫn nằm trong RFC 1918, `protected_cidrs` đã che được. Nếu là IP ngoài các dải đó, thêm IP này vào `configs/response_authority.yml`. Sau đó gỡ chặn bằng bước 4c, hoặc `docker compose -f compose.purple.yaml restart eldreda_core` và chờ 30 giây.
 
@@ -148,15 +154,15 @@ Get-Content data\waf_blocklist.conf     # phải còn "0 active blocks"
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 5.4 | File sau ~16 phút | `# Eldreda SOAR Active Blocklist — 0 active blocks` | |
+| 5.4 | File sau ~16 phút | `# Eldreda SOAR Active Blocklist — 0 active blocks` | ✅ block lúc 17:32:29Z, không override, file sạch lúc 17:50Z |
 
 ## 6. Giám sát (5 phút)
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 6.1 | http://127.0.0.1:9090/targets | Job `eldreda-v3-rust` (`eldreda_core:8002`) ở trạng thái **UP** | |
-| 6.2 | http://127.0.0.1:3000 | `admin` + mật khẩu mới đăng nhập được, `admin/admin` thì không | |
-| 6.3 | Dashboard Eldreda trong Grafana | Có số liệu từ các bước 4 | |
+| 6.1 | http://127.0.0.1:9090/targets | Job `eldreda-v3-rust` (`eldreda_core:8002`) ở trạng thái **UP** | ✅ |
+| 6.2 | http://127.0.0.1:3000 | `admin` + mật khẩu mới đăng nhập được, `admin/admin` thì không | ✅ 200 / 401 (qua API) |
+| 6.3 | Dashboard Eldreda trong Grafana | Có số liệu từ các bước 4 | ✅ metric có dữ liệu (ingested 27, sigma 13, queue_pending 0); giao diện chưa xem bằng mắt |
 
 ## 7. Stack Wazuh Case 01 (10 phút)
 
@@ -173,10 +179,12 @@ docker stats --no-stream eldreda_case01_sidecar
 
 | # | Kiểm tra | Kết quả mong đợi | Kết quả |
 |---|---|---|---|
-| 7.1 | Khối integration trong `ossec.conf` | Có `hook_url` và `<api_key>(đã có)</api_key>` | |
-| 7.2 | Log Wazuh | Không có `custom-eldreda: failed to forward alert` (đặc biệt `401`) | |
-| 7.3 | `stats` của Eldreda | `total_received` > 0 sau khi bootstrap phát lại log Case 01 | |
-| 7.4 | RAM sidecar | Dưới giới hạn 96 MiB, container không bị restart | |
+| 7.1 | Khối integration trong `ossec.conf` | Có `hook_url` và `<api_key>(đã có)</api_key>` | ✅ |
+| 7.2 | Log Wazuh | Không có `custom-eldreda: failed to forward alert` (đặc biệt `401`) | ✅ 0 lỗi; `integratord: Enabling integration for: 'custom-eldreda'` |
+| 7.3 | `stats` của Eldreda | `total_received` > 0 sau khi bootstrap phát lại log Case 01 | ✅ 5 = đúng 5 alert level ≥ 7 mà bridge chuyển được (100506, 100601, 100602, 2×100603); 47 alert rule 19007 không có `log_source` nên bridge bỏ qua |
+| 7.4 | RAM sidecar | Dưới giới hạn 96 MiB, container không bị restart | ✅ 5.4 MiB, restarts=0, OOMKilled=false |
+
+> **Kết quả lần chạy 2026-12-17:** tất cả mục đạt sau một lần sửa (cô lập mạng, mục 3). Ghi chú phụ: log `wazuh_manager` có lỗi Filebeat không kết nối được `wazuh.indexer`; đây là hành vi có sẵn của stack tinh gọn (không chạy Wazuh Indexer), không liên quan tới đợt vá.
 
 ## 8. Khi xong
 
@@ -191,5 +199,5 @@ docker stats --no-stream eldreda_case01_sidecar
 | Eldreda thoát ngay khi khởi động | `docker logs eldreda_rust_core`: thiếu token, token ngắn hơn 32 ký tự, hoặc 2 token trùng nhau |
 | Shipper báo `HTTP Error 401` | `ELDREDA_INGEST_TOKEN` trong `.env` khác với token container đang dùng: `docker compose ... up -d --force-recreate` |
 | Shipper báo `HTTP Error 415` | Shipper đang dùng bản cũ: kiểm tra `scripts/purple_shipper.py` có header `Authorization` |
-| redteam vẫn vào thẳng được Juice Shop | Container cũ còn gắn mạng cũ: `docker inspect redteam --format '{{json .NetworkSettings.Networks}}'` |
+| redteam vẫn vào được Juice Shop / Eldreda | Kiểm tra `dmz_net` có `internal: true` và redteam chỉ gắn 1 mạng: `docker inspect redteam --format '{{json .NetworkSettings.Networks}}'` |
 | Wazuh không gửi được alert | `configs/wazuh/bootstrap_case01.sh` (bước chèn `api_key`) và `/var/ossec/logs/ossec.log` |
