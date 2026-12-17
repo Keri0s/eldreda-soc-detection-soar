@@ -9,6 +9,8 @@
 - **Mức độ nghiêm trọng cuối cùng:** `P0Critical`
     
 
+> **Ghi chú phát lại (2026-12-17):** Sau khi Eldreda giải mã percent-encoding của URL trước khi so Sigma, rule `waf_nginx_sqli_lfi_probe.yml` bắt thêm 3 request `/cgi-bin/.%2e/.%2e/bin/sh` của Nuclei (`45.155.205.91`, đã bị WAF trả `403`), nâng số hit WAF từ 3 lên 6. Đây là probe path traversal thật chứ không phải false positive; mỗi request chỉ có 1 hit Sigma nên TSRO vẫn xếp ở `PREPARE_HITL`, không tự động chặn. Kết luận điều tra không đổi.
+
 > **Ghi chú phiên bản ATT&CK:** Báo cáo viết theo tên tactic cũ. Trong ATT&CK v20.1, tactic `TA0005` đổi tên từ *Defense Evasion* thành *Stealth*; kỹ thuật `T1218.010` (Regsvr32) giữ nguyên ID và thuộc *Stealth*. Sigma rule `sysmon_lolbin_lsass_and_squiblydoo.yml` đã dùng tag `attack.stealth`.
 
 ## 1. Tóm Tắt Điều Hành (Executive Summary)

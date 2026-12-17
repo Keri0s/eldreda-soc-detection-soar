@@ -13,7 +13,9 @@ logsource:
 detection:
     selection_sqli_lfi:
         http.url|re:
-            - '(?i)(union(\s|%20)+select|%27|\bor(\s|%20)+1=1|\.\./\.\./|/etc/passwd|<script>)'
+            # Eldreda so rule trên URL gốc VÀ bản đã giải mã percent-encoding (tối đa 2 lớp),
+            # nên các mẫu dưới đây bắt được cả %2e%2e%2f, %3Cscript, union+select, %2527...
+            - '(?i)(union(\s|%20|/\*.*?\*/)+select|%27|''\s*(or\b|and\b|union\b|--|#|;)|\bor(\s|%20)+1=1|\.\./\.\./|\.\./(etc|proc|windows)/|/etc/passwd|<script\b)'
     condition: selection_sqli_lfi
 falsepositives:
     - Authorized internal vulnerability scanner

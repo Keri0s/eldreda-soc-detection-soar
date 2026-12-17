@@ -429,6 +429,46 @@ fn parse_primary(tokens: &[CondToken], pos: &mut usize, results: &HashMap<String
 }
 
 /// Ánh xạ sự kiện OCSF đa nguồn thành `(product, service_or_category, field_map)` khớp tên trường chuẩn SigmaHQ.
+/// Giải mã percent-encoding 1 lớp (`%XX` -> byte; `+` -> dấu cách trong query string).
+fn percent_decode_url(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let query_start = input.find('?').unwrap_or(bytes.len());
+    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' && i > query_start {
+            b' '
+        } else {
+            bytes[i]
+        });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Giá trị `http.url` đưa vào Sigma: URL gốc + các lớp giải mã (tối đa 2, bắt cả mã hóa kép `%2527`),
+/// ghép bằng `\n`. Rule `contains`/`re` khớp được bất kỳ dạng nào, nên mã hóa URL không còn né được rule.
+/// (Không rule nào trên `http.url` dùng so khớp Exact hay neo `^...$`.)
+fn url_match_value(raw: &str) -> String {
+    let mut variants = vec![raw.to_string()];
+    for _ in 0..2 {
+        let decoded = percent_decode_url(variants.last().expect("luôn có ít nhất 1 phần tử"));
+        if variants.contains(&decoded) {
+            break;
+        }
+        variants.push(decoded);
+    }
+    variants.join("\n")
+}
+
 pub fn extract_event_fields(
     event: &NormalizedSecurityEvent,
 ) -> (&'static str, &'static str, HashMap<&'static str, String>) {
@@ -442,7 +482,7 @@ pub fn extract_event_fields(
                 map.insert("http.status", status.to_string());
             }
             if let Some(url) = alert.http_url.as_ref().or(alert.payload_printable.as_ref()) {
-                map.insert("http.url", url.clone());
+                map.insert("http.url", url_match_value(url));
             }
             if let Some(ua) = &alert.http_user_agent {
                 map.insert("http.http_user_agent", ua.clone());
@@ -495,7 +535,7 @@ pub fn extract_event_fields(
         TelemetryPayload::WafNginxEvent(w) => {
             map.insert("src_ip", w.src_ip.clone());
             map.insert("http.method", w.method.clone());
-            map.insert("http.url", w.uri.clone());
+            map.insert("http.url", url_match_value(&w.uri));
             map.insert("http.status", w.status.to_string());
             if let Some(ua) = &w.user_agent {
                 map.insert("http.http_user_agent", ua.clone());
@@ -953,6 +993,72 @@ level: medium
         assert_eq!(w_hits.len(), 1);
         assert_eq!(w_hits[0].rule_id, "b8d2e3f4-5a6b-4c7d-9e0f-2b3c4d5e6f7a");
         assert_eq!(w_hits[0].matched_source, "waf_nginx");
+    }
+
+    #[test]
+    fn test_url_match_value_decodes_percent_plus_and_double_encoding() {
+        assert_eq!(url_match_value("/plain/path"), "/plain/path");
+        assert_eq!(
+            url_match_value("/s?q=union+select"),
+            "/s?q=union+select\n/s?q=union select"
+        );
+        // '+' trước dấu '?' là ký tự đường dẫn, không phải dấu cách
+        assert_eq!(url_match_value("/a+b"), "/a+b");
+        assert_eq!(
+            url_match_value("/x?q=%2527"),
+            "/x?q=%2527\n/x?q=%27\n/x?q='"
+        );
+        // %ZZ không hợp lệ và % ở cuối chuỗi giữ nguyên
+        assert_eq!(url_match_value("/x?a=%ZZ&b=%"), "/x?a=%ZZ&b=%");
+    }
+
+    #[test]
+    fn test_waf_rule_catches_encoded_evasions_but_not_benign_requests() {
+        let engine = load_repo_engine();
+        let policy = load_test_policy();
+        let waf = |uri: &str| NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
+            event_id: "evt-waf-enc".to_string(),
+            timestamp: Utc::now(),
+            host: "EDGE-WAF-01".to_string(),
+            severity: Severity::High,
+            payload: TelemetryPayload::WafNginxEvent(crate::domain::WafEvent {
+                host: "EDGE-WAF-01".to_string(),
+                src_ip: "198.51.100.99".to_string(),
+                method: "GET".to_string(),
+                uri: uri.to_string(),
+                status: 200,
+                user_agent: Some("curl/8.5".to_string()),
+                blocked_by_waf: false,
+            }),
+        };
+        for attack in [
+            "/rest/products/search?q=union+select+1",
+            "/rest/products/search?q=UNION/**/SELECT+1",
+            "/rest/products/search?q=%55%4e%49%4f%4e%20%53%45%4c%45%43%54",
+            "/login?email=admin'+or+1=1--",
+            "/%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+            "/cgi-bin/.%2e/.%2e/bin/sh",
+            "/search?q=%3Cscript%20src=//evil.example%3E",
+            "/search?q=%2527",
+        ] {
+            assert_eq!(
+                engine.evaluate(&waf(attack), &policy).len(),
+                1,
+                "Phải bắt: {attack}"
+            );
+        }
+        for benign in [
+            "/rest/products/search?q=apple+juice",
+            "/profile?name=O'Brien",
+            "/assets/i18n/en.json",
+            "/rest/basket/1?coupon=SPRING%2D10",
+        ] {
+            assert!(
+                engine.evaluate(&waf(benign), &policy).is_empty(),
+                "Không được bắt: {benign}"
+            );
+        }
     }
 
     #[test]
