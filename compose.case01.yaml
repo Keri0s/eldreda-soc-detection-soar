@@ -10,6 +10,9 @@ services:
     mem_limit: 96m
     ports:
       - "127.0.0.1:8002:8002"
+    environment:
+      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
+      - ELDREDA_ADMIN_TOKEN=${ELDREDA_ADMIN_TOKEN:?set ELDREDA_ADMIN_TOKEN in .env}
     volumes:
       - ./configs:/app/configs:ro
       - ./data:/app/data
@@ -23,6 +26,9 @@ services:
     container_name: eldreda_wazuh_manager
     hostname: wazuh-manager
     mem_limit: 768m
+    environment:
+      # Chỉ token sensor: bridge custom-eldreda được POST /api/v1/ingest, không có quyền admin
+      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
     depends_on:
       - eldreda_sidecar
     volumes:

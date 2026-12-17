@@ -1,18 +1,34 @@
+# Purple Team range: 3 mạng tách biệt theo vùng tin cậy.
+#   dmz_net (198.51.100.0/24, RFC 5737 TEST-NET-2 = "Internet giả lập"): redteam, edge_waf, cowrie
+#   app_net (internal, không ra Internet): edge_waf -> juice_shop  (redteam KHÔNG vào thẳng được app)
+#   soc_net: eldreda_core, purple_shipper, prometheus, grafana     (redteam KHÔNG chạm được control plane)
+# Secrets (token Eldreda, mật khẩu Grafana) đọc từ file .env (xem .env.example, không commit).
 networks:
-  eldreda_purple_net:
+  dmz_net:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.28.0.0/24
+        - subnet: 198.51.100.0/24
+  app_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.1.0/24
+  soc_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.2.0/24
 
 services:
-  # 1. Target Web App (Không expose port ra ngoài — ép mọi traffic đi qua Edge WAF)
+  # 1. Target Web App (Không expose port; chỉ edge_waf ở cùng app_net mới tới được)
   juice_shop:
     image: bkimminich/juice-shop:latest
     container_name: eldreda_juice_shop
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.10
+      app_net:
+        ipv4_address: 172.28.1.10
     restart: unless-stopped
 
   # 2. Edge WAF Nginx + Watcher tự reload mỗi 2s khi Eldreda SOAR ghi waf_blocklist.conf
@@ -38,8 +54,10 @@ services:
     depends_on:
       - juice_shop
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.20
+      dmz_net:
+        ipv4_address: 198.51.100.20
+      app_net:
+        ipv4_address: 172.28.1.20
     restart: unless-stopped
 
   # 3. SSH/Telnet Deception Honeypot (Zero-False-Positive Telemetry)
@@ -51,8 +69,8 @@ services:
     volumes:
       - ./data/purple_logs/cowrie:/cowrie/cowrie-git/var/log/cowrie
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.30
+      dmz_net:
+        ipv4_address: 198.51.100.30
     restart: unless-stopped
 
   # 4. Eldreda v3.0 Pure Rust SOC Core (Axum + YAML Sigma + SOAR Active Containment)
@@ -63,18 +81,24 @@ services:
     container_name: eldreda_rust_core
     ports:
       - "127.0.0.1:8002:8002"
+    environment:
+      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
+      - ELDREDA_ADMIN_TOKEN=${ELDREDA_ADMIN_TOKEN:?set ELDREDA_ADMIN_TOKEN in .env}
     volumes:
       - ./configs:/app/configs:ro
       - ./data:/app/data
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.40
+      soc_net:
+        ipv4_address: 172.28.2.40
     restart: unless-stopped
 
   # 5. Live Log Tailer + Gzip Shipper (WAF + Cowrie -> Eldreda OCSF Ingest)
   purple_shipper:
     image: python:3.12-alpine
     container_name: eldreda_purple_shipper
+    environment:
+      - ELDREDA_INGEST_URL=http://eldreda_core:8002/api/v1/ingest
+      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
     volumes:
       - ./scripts/purple_shipper.py:/app/purple_shipper.py:ro
       - ./data/purple_logs:/logs:ro
@@ -84,11 +108,11 @@ services:
       - edge_waf
       - cowrie_honeypot
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.50
+      soc_net:
+        ipv4_address: 172.28.2.50
     restart: unless-stopped
 
-  # 6. Isolated Red Team Attacker CLI
+  # 6. Isolated Red Team Attacker CLI (chỉ thấy edge_waf và cowrie trên dmz_net)
   redteam:
     image: alpine:3.20
     container_name: redteam
@@ -98,8 +122,8 @@ services:
       - edge_waf
       - cowrie_honeypot
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.99
+      dmz_net:
+        ipv4_address: 198.51.100.99
     restart: unless-stopped
 
   # 7. Prometheus (Scrape eldreda_core:8002/metrics mỗi 5 giây)
@@ -113,8 +137,8 @@ services:
     depends_on:
       - eldreda_core
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.60
+      soc_net:
+        ipv4_address: 172.28.2.60
     restart: unless-stopped
 
   # 8. Grafana (Live SOC Monitoring Dashboard tại http://127.0.0.1:3000)
@@ -125,12 +149,12 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
     volumes:
       - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
     networks:
-      eldreda_purple_net:
-        ipv4_address: 172.28.0.70
+      soc_net:
+        ipv4_address: 172.28.2.70
     restart: unless-stopped

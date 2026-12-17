@@ -4,4 +4,4 @@ global:
 scrape_configs:
   - job_name: "eldreda-v3-rust"
     static_configs:
-      - targets: ["172.28.0.40:8002"]
+      - targets: ["eldreda_core:8002"]

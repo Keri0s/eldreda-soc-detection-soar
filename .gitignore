@@ -51,3 +51,6 @@ docs/research/raw/*
 
 # Local agent skills (security-audit tooling) - never publish
 .agent/
+
+# Local secrets for Docker Compose (template: .env.example)
+.env
