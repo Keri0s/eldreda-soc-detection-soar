@@ -53,3 +53,8 @@ Trang mục lục duy nhất giúp điều hướng nhanh toàn bộ tài liệu
 | :--- | :--- |
 | [ai_soc_technoscope_sacr_2026.md](research/notes/ai_soc_technoscope_sacr_2026.md) | Tổng hợp SACR AI SOC 2026 (TSRO Bounded Authority & Action Gap) |
 | [cti_forrester_wave_2026.md](research/notes/cti_forrester_wave_2026.md) | Tổng hợp Forrester Wave ETI Q3 2026 (Operationalized PIR-as-Code) |
+---
+## 6. Ngăn `docs/security/` — Mô Hình Mối Đe Dọa Của Chính Hệ Thống
+| File | Nội dung |
+| :--- | :--- |
+| [threat-model.md](security/threat-model.md) | Threat model của Eldreda v3.0 Sidecar & Enterprise Lab: principal & tài sản cần bảo vệ, 6 bề mặt tấn công (S1 HTTP API, S2 SOAR/TSRO & WAF, S3 AI Triage, S4 SIEM Bridge & Log Shipper, S5 Storage/Athena, S6 Container & Supply Chain) và các bất biến toàn cục |
