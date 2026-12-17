@@ -3,12 +3,12 @@ id: 7c9e2a54-1d6f-4b28-a319-8f7e6d5c4b02
 status: experimental
 description: Detects AWS EC2 Security Group ingress rules opened to 0.0.0.0/0 or ::/0 without triggering on internal CIDR blocks such as 10.20.0.0/16 used by terraform-cicd.
 references:
-    - https://attack.mitre.org/techniques/T1562/007/
+    - https://attack.mitre.org/techniques/T1686/001/
 author: Kerios
 date: 2026/12/05
 tags:
-    - attack.defense-evasion
-    - attack.t1562.007
+    - attack.defense-impairment
+    - attack.t1686.001
 logsource:
     product: aws
     service: cloudtrail

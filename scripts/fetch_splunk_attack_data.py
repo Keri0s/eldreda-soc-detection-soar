@@ -31,6 +31,8 @@ OCSF_OUT = OUT_DIR / "splunk_ocsf.jsonl"
 WAZUH_OUT = OUT_DIR / "splunk_wazuh_replay.jsonl"
 
 # 8 kỹ thuật mục tiêu khớp trực tiếp với bộ luật Case 01, Case 02 & Case 03 của học viên
+# Giữ ID ATT&CK cũ vì splunk/attack_data đặt tên thư mục theo ID cũ.
+# Tương đương v20: T1562.001 -> T1685, T1070.001 -> T1685.005, T1562.008 -> T1685.002.
 TARGET_TECHNIQUES = {
     "T1003.001": ["comsvcs", "atomic_red_team", "rundll32", "lsass"],
     "T1003.003": ["ntdsutil", "atomic_red_team", "ntds", "vssadmin"],

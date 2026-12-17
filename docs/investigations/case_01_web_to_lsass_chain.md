@@ -9,6 +9,8 @@
 - **Mức độ nghiêm trọng cuối cùng:** `P0Critical`
     
 
+> **Ghi chú phiên bản ATT&CK:** Báo cáo viết theo tên tactic cũ. Trong ATT&CK v20.1, tactic `TA0005` đổi tên từ *Defense Evasion* thành *Stealth*; kỹ thuật `T1218.010` (Regsvr32) giữ nguyên ID và thuộc *Stealth*. Sigma rule `sysmon_lolbin_lsass_and_squiblydoo.yml` đã dùng tag `attack.stealth`.
+
 ## 1. Tóm Tắt Điều Hành (Executive Summary)
 
 Từ `08:41:12Z` đến `08:47:41Z` ngày `2026-12-01`, kẻ tấn công từ IP `185.220.101.34` đã vượt qua Edge WAF bằng cách khai thác lỗ hổng thực thi mã từ xa (SSTI/XSLT RCE) trên máy chủ web `WEB-FIN-01` (`10.0.10.15`). Sau khi thực thi lệnh do thám qua tiến trình IIS (`w3wp.exe` ➔ `cmd.exe`), kẻ tấn công nâng quyền lên `SYSTEM`, sử dụng LOLBin (`rundll32.exe` + `comsvcs.dll`) để trích xuất bộ nhớ LSASS (`diag_crash.dmp`), đồng thời tạo Scheduled Task chạy `regsvr32.exe` (kỹ thuật Squiblydoo) kết nối về C2 `185.220.101.34:8443` để duy trì quyền truy cập. Cuối cùng, kẻ tấn công sử dụng tài khoản dịch vụ bị đánh cắp (`CORP\svc_fin_sync`) đăng nhập mạng (Logon Type 3) kèm đặc quyền cao (`4672`) sang máy chủ cơ sở dữ liệu thanh toán trọng yếu `DB-PAYMENT-01`. Toàn bộ chuỗi tấn công sau đó đã được phát hiện ở mức độ nghiêm trọng cao (Level 12) thông qua bộ Custom Wazuh Rules (`100601`–`100603`) và Sigma Rule tùy chỉnh.

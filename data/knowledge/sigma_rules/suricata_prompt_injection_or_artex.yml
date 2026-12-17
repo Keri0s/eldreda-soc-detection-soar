@@ -8,7 +8,7 @@ references:
 author: Kerios
 date: 2026-11-24
 tags:
-    - attack.defense-evasion
+    - attack.defense-impairment
     - owasp.llm01
 logsource:
     product: suricata

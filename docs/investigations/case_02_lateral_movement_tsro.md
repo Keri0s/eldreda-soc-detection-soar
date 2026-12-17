@@ -9,6 +9,12 @@
 - **Mức độ nghiêm trọng cuối cùng:** `P0Critical`
     
 
+> **Ghi chú phiên bản ATT&CK:** Báo cáo dùng ID cũ. Trong ATT&CK v20.1, MITRE thu hồi (revoke) các ID dưới đây và chuyển sang tactic mới *Defense Impairment* (`TA0112`):
+> - `T1562.001` Disable or Modify Tools ➔ `T1685` Disable or Modify Tools
+> - `T1070.001` Clear Windows Event Logs ➔ `T1685.005` Clear Windows Event Logs
+>
+> Sigma rule `sysmon_defender_ntds_and_logclear.yml` đã dùng ID mới. Wazuh rules `100605`, `100607`, `100608` giữ ID cũ vì Wazuh 4.9.2 ánh xạ `<mitre><id>` theo cơ sở dữ liệu ATT&CK đóng gói sẵn của nó.
+
 ## 1. Tóm Tắt Điều Hành (Executive Summary)
 
 Trong ca trực đêm ngày 02/12/2026 (khung giờ 01:00 – 03:00 UTC), kẻ tấn công đã lợi dụng tài khoản quản trị bị chiếm đoạt là **`CORP\adm_tuan`** (đang nghỉ phép năm) từ máy trạm **`WS-DEV-07` (`10.0.10.29`)** để di chuyển ngang (Lateral Movement) qua giao thức SMB (`Logon Type 3`) sang máy chủ ứng dụng **`APP-ERP-01` (`10.0.10.20`)**. Tại đây, đối tượng thực thi mã từ xa qua dịch vụ Windows (`services.exe` ➔ `cmd.exe`), vô hiệu hóa Windows Defender và thêm thư mục `C:\ProgramData\PerfLogs` vào danh sách loại trừ trước khi tiếp tục nhảy sang Domain Controller **`DC-CORP-01`** để trích xuất cơ sở dữ liệu Active Directory (`ntds.dit` thông qua `ntdsutil.exe`) và xóa dấu vết nhật ký Security (`wevtutil.exe` / Event ID `1102`). Song song đó, hệ thống phản ứng tự động **Eldreda Sidecar (TSRO)** giữ IP quản trị nội bộ (`10.0.10.22`) ở trạng thái chờ duyệt (`PREPARE_HITL`) nhờ dải `protected_cidrs`, đồng thời ban đầu **`AUTO_EXECUTE` chặn hợp lý IP `203.0.113.77`** khi chạm bẫy Cowrie do IT chưa cập nhật policy; sau khi Analyst đối chiếu phiếu `CHG-2026-884` xác nhận đây là đội Pentest *CyberGuard* hợp pháp, cơ chế **HITL Auto-Rollback** đã tự động gỡ chặn cho đối tác ngay qua API.

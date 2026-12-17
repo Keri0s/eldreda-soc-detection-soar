@@ -13,7 +13,7 @@ tags:
   - attack.persistence
   - attack.execution
   - attack.t1053.005
-  - attack.defense-evasion
+  - attack.stealth
   - attack.t1218.010
 logsource:
   category: process_creation

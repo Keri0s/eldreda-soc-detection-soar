@@ -315,15 +315,43 @@ rules:
         let store = PirStore::from_file(&pir_path).unwrap();
         let pirs = store.current();
 
-        // Sự kiện đã là P0Critical trên cowrie-honeypot (PIR-003 floor P1High) -> KHÔNG được hạ cấp xuống P1High!
-        let eval_honeypot = pirs.evaluate(Priority::P0Critical, "cowrie-honeypot", &["T1110"]);
+        // Sự kiện đã là P0Critical trên honeypot (PIR-003 floor P1High) -> KHÔNG được hạ cấp xuống P1High!
+        // Dùng đúng tên host mà scripts/purple_shipper.py gửi lên.
+        let eval_honeypot = pirs.evaluate(Priority::P0Critical, "COWRIE-HONEYPOT-01", &["T1110"]);
         assert_eq!(eval_honeypot.effective_priority, Priority::P0Critical);
         assert_eq!(eval_honeypot.matched_pirs[0].pir_id, "PIR-003");
+
+        // Sự kiện WAF P2Normal trên Edge WAF thật -> PIR-003 nâng lên P1High
+        let eval_waf = pirs.evaluate(Priority::P2Normal, "EDGE-WAF-01", &["T1190"]);
+        assert_eq!(eval_waf.effective_priority, Priority::P1High);
+        assert_eq!(eval_waf.matched_pirs[0].pir_id, "PIR-003");
 
         // Máy dev không nằm trong danh sách Crown Jewels -> giữ nguyên base_priority, score = 0
         let eval_dev = pirs.evaluate(Priority::P2Normal, "DEV-SANDBOX-09", &["T1190"]);
         assert_eq!(eval_dev.effective_priority, Priority::P2Normal);
         assert_eq!(eval_dev.total_risk_score, 0);
         assert!(eval_dev.matched_pirs.is_empty());
+    }
+
+    #[test]
+    fn test_pir_006_elevates_defense_impairment_on_dc_and_erp_only() {
+        let pir_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/pirs.yml");
+        let store = PirStore::from_file(&pir_path).unwrap();
+        let pirs = store.current();
+
+        // Case 02: Sigma rule Defender/NTDS/LogClear gắn nhãn T1685.005 trên DC -> PIR-006 nâng P0
+        let eval_dc = pirs.evaluate(Priority::P1High, "DC-CORP-01", &["T1685.005"]);
+        assert_eq!(eval_dc.effective_priority, Priority::P0Critical);
+        assert_eq!(eval_dc.total_risk_score, 45);
+        assert_eq!(eval_dc.matched_pirs.len(), 1);
+        assert_eq!(eval_dc.matched_pirs[0].pir_id, "PIR-006");
+
+        let eval_erp = pirs.evaluate(Priority::P1High, "app-erp-01", &["T1003.003"]);
+        assert_eq!(eval_erp.matched_pirs[0].pir_id, "PIR-006");
+
+        // Cùng kỹ thuật nhưng trên máy không trọng yếu -> không khớp PIR-006
+        let eval_ws = pirs.evaluate(Priority::P1High, "WS-HR-07", &["T1685.005"]);
+        assert_eq!(eval_ws.effective_priority, Priority::P1High);
+        assert!(eval_ws.matched_pirs.is_empty());
     }
 }

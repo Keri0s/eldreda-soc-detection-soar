@@ -28,8 +28,8 @@ rules:
     target_ttps:
       - "T1098"
       - "T1530"
-      - "T1562.008"
-      - "T1562.007"
+      - "T1685.002" # ATT&CK v20 (trước đây T1562.008)
+      - "T1686.001" # ATT&CK v20 (trước đây T1562.007)
       - "T1496"
     floor_priority: "P0Critical"
     risk_weight: 50
@@ -39,8 +39,10 @@ rules:
     name: "Tấn công chủ động vào bẫy Honeypot & Edge WAF"
     description: "Ưu tiên xử lý nhanh khi kẻ tấn công chạm tầng phòng thủ chủ động ở vùng DMZ."
     target_hosts:
-      - "cowrie-honeypot"
-      - "edge-waf"
+      # So khớp bằng nhau tuyệt đối (không phân biệt hoa/thường) với trường `host` mà shipper/bridge gửi lên
+      - "COWRIE-HONEYPOT-01" # scripts/purple_shipper.py
+      - "COWRIE-DMZ-01" # Case 02 (Wazuh bridge)
+      - "EDGE-WAF-01" # purple_shipper.py & Case 01-02
     target_ttps:
       - "T1110"
       - "T1059.004"
@@ -70,6 +72,20 @@ rules:
       - "T1053.005"
       - "T1218.010"
       - "T1021.002"
+    floor_priority: "P0Critical"
+    risk_weight: 45
+    enabled: true
+  - pir_id: "PIR-006"
+    name: "Phá hoại phòng thủ & đánh cắp NTDS trên Domain Controller / ERP (Case 02)"
+    description: "Tắt Defender, xóa Event Log, dump NTDS hoặc chạy lệnh qua Service trên DC-CORP-01 / APP-ERP-01 đều nâng thẳng lên P0Critical."
+    target_hosts:
+      - "DC-CORP-01"
+      - "APP-ERP-01"
+    target_ttps:
+      - "T1569.002" # Service Execution (hiện chỉ có Wazuh rule 100604, chưa có Sigma)
+      - "T1685" # ATT&CK v20 (trước đây T1562.001); khớp chuỗi con nên bao luôn T1685.xxx
+      - "T1685.005" # ATT&CK v20 (trước đây T1070.001)
+      - "T1003.003" # NTDS
     floor_priority: "P0Critical"
     risk_weight: 45
     enabled: true

@@ -9,6 +9,12 @@
 - **Mức độ nghiêm trọng cuối cùng:** `P0Critical`
     
 
+> **Ghi chú phiên bản ATT&CK:** Báo cáo dùng ID cũ. Trong ATT&CK v20.1, MITRE thu hồi (revoke) các ID dưới đây và chuyển sang tactic mới *Defense Impairment* (`TA0112`):
+> - `T1562.008` Disable or Modify Cloud Logs ➔ `T1685.002` Disable or Modify Cloud Log
+> - `T1562.007` Disable or Modify Cloud Firewall ➔ `T1686.001` Cloud Firewall
+>
+> Sigma rules `aws_cloudtrail_disable_logging.yml`, `aws_ec2_security_group_open_world.yml` và `PIR-002` trong `configs/pirs.yml` đã dùng ID mới. Phát lại `cloudtrail_telemetry.jsonl` sau khi đổi: vẫn `6` hit, `0` thay đổi về priority/verdict trên `1812` sự kiện.
+
 ## 1. Tóm Tắt Điều Hành (Executive Summary)
 
 Trong ca giám sát ngày 04/12/2026 trên môi trường AWS, hệ thống Eldreda phát hiện 3 cảnh báo ban đầu (`AttachUserPolicy`, `CreateAccessKey`, `DeleteBucketPublicAccessBlock`) nhắm vào tài khoản dịch vụ **`svc-ci-deployer`**. Quá trình truy vết sâu bằng Amazon Athena SQL (chỉ quét `0.13 KB` dữ liệu trong `403 ms` nhờ định dạng Parquet nén Zstd) cho thấy khóa truy cập (Access Key) của `svc-ci-deployer` (vốn chỉ chạy hợp lệ từ IP nội bộ `10.20.9.10`) đã bị kẻ tấn công từ IP ngoại biên **`198.51.100.214`** chiếm đoạt. Đối tượng đã tự leo thang lên quyền **`AdministratorAccess`**, tạo khóa dự phòng, tắt CloudTrail cục bộ (`ap-southeast-1-app-trail`), mở toang cổng SSH `22` ra toàn cầu (`0.0.0.0/0`), đánh cắp tệp dữ liệu định danh công dân **`vn_ekyc_citizens_2026.parquet`** và nhảy sang vùng **`us-east-1`** để khởi tạo trái phép 4 máy chủ GPU **`g5.12xlarge`** đào tiền ảo.

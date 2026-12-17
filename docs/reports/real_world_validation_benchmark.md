@@ -5,6 +5,7 @@
 - **Người thực hiện:** Kerios (SOC Analyst L2 / Detection Engineer)
 - **Hệ thống kiểm chứng:** **Eldreda Pure Rust v3.0** (`13` Sigma YAML rules, `PIR-as-Code`, `DashMap` Dedup, Streaming `.tar/.json.gz` ➔ Arrow Parquet Zstd) + **Amazon S3 / Glue / Athena** (`ap-southeast-1`)
 - **Kiểm thử tự động Rust:** `67 / 67 cargo test PASS` (`0 warnings`)
+- **Ghi chú phiên bản ATT&CK:** Bảng dưới dùng ID cũ, trùng với tên thư mục trong `splunk/attack_data`. Tương đương ATT&CK v20.1: `T1562.001` ➔ `T1685`, `T1070.001` ➔ `T1685.005`, `T1562.007` ➔ `T1686.001`, `T1562.008` ➔ `T1685.002`. Chạy lại `evaluate-ocsf` sau khi đổi tag: số hit của từng rule không đổi, chỉ nhãn kỹ thuật đổi.
 
 ---
 

@@ -3,14 +3,14 @@ id: f4a9c2e1-7b3d-4c8f-9a12-6e5d4c3b2a10
 status: experimental
 description: Detects high-risk post-exploitation behaviors on Windows including Defender tampering, Active Directory database extraction via ntdsutil, and event log clearing via wevtutil.
 references:
-    - https://attack.mitre.org/tactics/TA0005/
+    - https://attack.mitre.org/tactics/TA0112/
     - https://attack.mitre.org/tactics/TA0006/
 author: SOC Engineering
 date: 2026/12/03
 tags:
-    - attack.t1070.001
+    - attack.t1685.005
     - attack.t1003.003
-    - attack.t1562.001
+    - attack.t1685
 logsource:
     category: process_creation
     product: windows
