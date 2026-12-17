@@ -54,14 +54,30 @@ impl PartialOrd for PrioritizedAlert {
 pub struct PriorityAlertQueue {
     heap: Mutex<BinaryHeap<PrioritizedAlert>>,
     next_seq: AtomicU64,
+    max_len: usize,
+    dropped: AtomicU64,
 }
+
+/// Sức chứa mặc định; worker nền (`ingest::worker`) xả queue liên tục nên chỉ đầy khi bị bão.
+pub const DEFAULT_QUEUE_CAPACITY: usize = 10_000;
 
 impl PriorityAlertQueue {
     pub fn new() -> Self {
+        Self::with_capacity_limit(DEFAULT_QUEUE_CAPACITY)
+    }
+
+    pub fn with_capacity_limit(max_len: usize) -> Self {
         Self {
             heap: Mutex::new(BinaryHeap::new()),
             next_seq: AtomicU64::new(0),
+            max_len,
+            dropped: AtomicU64::new(0),
         }
+    }
+
+    /// Số alert bị bỏ vì queue đầy.
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(AtomicOrdering::Relaxed)
     }
 
     pub fn enqueue(
@@ -70,7 +86,7 @@ impl PriorityAlertQueue {
         event: NormalizedSecurityEvent,
         sigma_matches: Vec<SigmaMatch>,
         correlated_incident: Option<CorrelatedIncident>,
-    ) -> u64 {
+    ) -> Option<u64> {
         let seq = self.next_seq.fetch_add(1, AtomicOrdering::Relaxed);
         let item = PrioritizedAlert {
             priority,
@@ -83,8 +99,13 @@ impl PriorityAlertQueue {
             .heap
             .lock()
             .expect("PriorityAlertQueue mutex bị poisoned");
+        if guard.len() >= self.max_len {
+            // Queue đầy: bỏ alert mới thay vì để bộ nhớ tăng vô hạn (lệnh chặn SOAR đã chạy ở ingest).
+            self.dropped.fetch_add(1, AtomicOrdering::Relaxed);
+            return None;
+        }
         guard.push(item);
-        seq
+        Some(seq)
     }
 
     pub fn pop(&self) -> Option<PrioritizedAlert> {
@@ -153,5 +174,21 @@ mod tests {
         assert_eq!(q.pop().unwrap().event.event_id, "low-1");
         assert_eq!(q.pop().unwrap().event.event_id, "low-2");
         assert!(q.is_empty());
+    }
+
+    #[test]
+    fn test_priority_queue_drops_new_alerts_when_full() {
+        let q = PriorityAlertQueue::with_capacity_limit(2);
+        assert!(q
+            .enqueue(Priority::P2Normal, dummy_event("a"), vec![], None)
+            .is_some());
+        assert!(q
+            .enqueue(Priority::P2Normal, dummy_event("b"), vec![], None)
+            .is_some());
+        assert!(q
+            .enqueue(Priority::P0Critical, dummy_event("c"), vec![], None)
+            .is_none());
+        assert_eq!(q.len(), 2);
+        assert_eq!(q.dropped(), 1);
     }
 }

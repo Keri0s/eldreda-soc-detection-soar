@@ -114,7 +114,9 @@ def build_ocsf_event(alert: dict) -> dict | None:
 def main() -> int:
     if len(sys.argv) < 4:
         return 0
+    # Wazuh integratord gọi: custom-eldreda <alert_file> <api_key> <hook_url>
     alert_file = sys.argv[1]
+    api_key = sys.argv[2].strip()
     hook_url = sys.argv[3]
 
     with open(alert_file, "r", encoding="utf-8") as f:
@@ -127,14 +129,19 @@ def main() -> int:
     req = urllib.request.Request(
         hook_url,
         data=json.dumps(ocsf).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            # api_key = ELDREDA_INGEST_TOKEN (vai trò sensor), cấu hình trong ossec.conf <api_key>
+            "Authorization": f"Bearer {api_key}",
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=5) as _:
             pass
-    except Exception:
-        pass
+    except Exception as exc:
+        # Ghi ra integrations.log của Wazuh thay vì nuốt lỗi im lặng (ví dụ 401 khi sai token)
+        print(f"custom-eldreda: failed to forward alert: {exc}", file=sys.stderr)
     return 0
 
 

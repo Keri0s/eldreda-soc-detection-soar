@@ -105,11 +105,14 @@ impl SqliteAuditStore {
             .lock()
             .map_err(|e| format!("Lỗi khóa SQLite Mutex: {e}"))?;
         conn.execute(
-            "INSERT OR REPLACE INTO audit_verdicts (
+            // Append-only: một event_id đã có trong audit không bao giờ bị ghi đè
+            // (tránh xóa mất verdict cũ và analyst_override/analyst_note của HITL).
+            "INSERT INTO audit_verdicts (
                 event_id, timestamp, host, verdict, priority, confidence_score,
                 mitre_technique, summary, tier_resolved, pii_masked, latency_ms,
                 analyst_override, analyst_note
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, NULL)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, NULL)
+            ON CONFLICT(event_id) DO NOTHING",
             params![
                 event.event_id,
                 event.timestamp.to_rfc3339(),
@@ -283,6 +286,12 @@ mod tests {
         assert_eq!(updated, 1);
 
         let rows = store.fetch_all().unwrap();
+        assert_eq!(rows[0].analyst_override.as_deref(), Some("FALSE_POSITIVE"));
+
+        // Ghi lại cùng event_id (ví dụ sự kiện giả mạo trùng ID) không được xóa override của Analyst
+        store.record_verdict(&evt, &verdict).unwrap();
+        let rows = store.fetch_all().unwrap();
+        assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].analyst_override.as_deref(), Some("FALSE_POSITIVE"));
         assert_eq!(
             rows[0].analyst_note.as_deref(),

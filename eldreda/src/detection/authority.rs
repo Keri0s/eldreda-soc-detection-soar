@@ -305,7 +305,7 @@ zero_fp_auto_sources:
 
         // 3. Nguồn Zero-FP Cowrie Honeypot ở IP ngoài -> AUTO_EXECUTE kèm TTL 900s
         let d_auto = policy.decide(&EvidenceContext {
-            target_ip: "172.28.0.99",
+            target_ip: "198.51.100.99",
             source_tag: "cowrie_honeypot",
             sigma_hit_count: 1,
             has_correlated_incident: false,
@@ -331,5 +331,39 @@ zero_fp_auto_sources:
         });
         assert_eq!(decision.authority_tier, AuthorityTier::PrepareHitl);
         assert!(decision.reason.contains("Protected Asset"));
+    }
+
+    #[test]
+    fn test_authority_never_auto_blocks_docker_gateways_nat_or_internal_ipv6() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/response_authority.yml");
+        let policy = ResponseAuthorityStore::from_file(&path).unwrap().current();
+        // Gateway mạng Docker cũ/mới, CGNAT, IPv6 ULA/link-local: kết nối của nhiều người dùng đi qua các IP này
+        for ip in [
+            "172.28.0.1",
+            "172.29.0.1",
+            "198.51.100.1",
+            "192.168.2.10",
+            "100.64.1.1",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            let decision = policy.decide(&EvidenceContext {
+                target_ip: ip,
+                source_tag: "cowrie_honeypot",
+                sigma_hit_count: 1,
+                has_correlated_incident: false,
+                pir_risk_score: 0,
+            });
+            assert_eq!(decision.authority_tier, AuthorityTier::PrepareHitl, "{ip}");
+        }
+        // Kẻ tấn công trong dmz_net (198.51.100.99) vẫn bị chặn tự động như trước
+        let attacker = policy.decide(&EvidenceContext {
+            target_ip: "198.51.100.99",
+            source_tag: "cowrie_honeypot",
+            sigma_hit_count: 1,
+            has_correlated_incident: false,
+            pir_risk_score: 0,
+        });
+        assert_eq!(attacker.authority_tier, AuthorityTier::AutoExecute);
     }
 }

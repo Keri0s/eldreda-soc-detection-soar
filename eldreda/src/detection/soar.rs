@@ -11,6 +11,9 @@ pub struct BlockEntry {
     pub ip: String,
     pub reason: String,
     pub source_rule: String,
+    /// `event_id` của sự kiện đã gây ra lệnh chặn (để HITL rollback phải khớp đúng sự kiện).
+    #[serde(default)]
+    pub source_event_id: String,
     pub blocked_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
 }
@@ -61,6 +64,27 @@ impl SoarBlocklist {
         now: DateTime<Utc>,
         policy: &CompiledTier0Policy,
     ) -> Result<bool, String> {
+        let blocked =
+            self.block_ip_for_event(ip, reason, source_rule, "", ttl_secs, now, policy)?;
+        if blocked {
+            self.sync_nginx_file(now)?;
+        }
+        Ok(blocked)
+    }
+
+    /// Như `block_ip` nhưng ghi lại `source_event_id` và **không** ghi file ngay:
+    /// ingest gọi `sync_nginx_file` đúng 1 lần sau mỗi batch (tránh ghi lại toàn bộ file cho từng sự kiện).
+    #[allow(clippy::too_many_arguments)]
+    pub fn block_ip_for_event(
+        &self,
+        ip: &str,
+        reason: &str,
+        source_rule: &str,
+        source_event_id: &str,
+        ttl_secs: i64,
+        now: DateTime<Utc>,
+        policy: &CompiledTier0Policy,
+    ) -> Result<bool, String> {
         let parsed_ip: IpAddr = ip
             .parse()
             .map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;
@@ -82,12 +106,21 @@ impl SoarBlocklist {
             ip: normalized_ip.clone(),
             reason: reason.to_string(),
             source_rule: source_rule.to_string(),
+            source_event_id: source_event_id.to_string(),
             blocked_at: now,
             expires_at: now + Duration::seconds(ttl_secs),
         };
         self.entries.insert(normalized_ip, entry);
-        self.sync_nginx_file(now)?;
         Ok(true)
+    }
+
+    /// `event_id` đã gây ra lệnh chặn đang hiệu lực cho IP này (None nếu không bị chặn / đã hết hạn).
+    pub fn source_event_of(&self, ip: &str, now: DateTime<Utc>) -> Option<String> {
+        let normalized_ip = ip.parse::<IpAddr>().ok()?.to_string();
+        self.entries
+            .get(&normalized_ip)
+            .filter(|entry| now < entry.expires_at)
+            .map(|entry| entry.source_event_id.clone())
     }
 
     /// **TODO #2 của bạn:** Kiểm tra tại thời điểm `now` IP này có đang bị chặn (chưa hết hạn TTL) hay không.

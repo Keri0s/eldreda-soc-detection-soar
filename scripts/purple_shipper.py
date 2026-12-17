@@ -8,7 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-INGEST_URL = os.getenv("ELDREDA_INGEST_URL", "http://172.28.0.40:8002/api/v1/ingest")
+INGEST_URL = os.getenv("ELDREDA_INGEST_URL", "http://eldreda_core:8002/api/v1/ingest")
+# Token vai trò sensor (chỉ được POST /api/v1/ingest). Bắt buộc: Eldreda từ chối request không có token.
+INGEST_TOKEN = os.environ.get("ELDREDA_INGEST_TOKEN", "").strip()
+if not INGEST_TOKEN:
+    raise SystemExit("[PURPLE-SHIPPER] Missing ELDREDA_INGEST_TOKEN (see .env.example)")
 NGINX_LOG_PATH = Path(os.getenv("NGINX_LOG_PATH", "/logs/nginx_access.json"))
 COWRIE_LOG_PATH = Path(os.getenv("COWRIE_LOG_PATH", "/logs/cowrie/cowrie.json"))
 
@@ -122,6 +126,7 @@ def send_gzip_batch(events: List[Dict[str, Any]]) -> None:
         headers={
             "Content-Type": "application/json",
             "Content-Encoding": "gzip",
+            "Authorization": f"Bearer {INGEST_TOKEN}",
         },
         method="POST",
     )

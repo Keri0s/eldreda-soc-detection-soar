@@ -6,9 +6,17 @@ version: "1.0"
 policy_id: "tsro-bounded-authority-v1"
 
 # Dải CIDR nội bộ / NAT trọng yếu không bao giờ được tự động chặn mù quáng (chống tự bắn vào chân mình)
+# Toàn bộ RFC 1918 + CGNAT + IPv6 nội bộ: chặn nhầm 1 IP NAT là chặn mọi người dùng phía sau nó.
 protected_cidrs:
   - "10.0.0.0/8"
-  - "192.168.1.0/24"
+  - "172.16.0.0/12" # gồm các mạng Docker 172.28.x / 172.29.x của lab
+  - "192.168.0.0/16"
+  - "100.64.0.0/10" # CGNAT (RFC 6598)
+  - "fc00::/7" # IPv6 ULA
+  - "fe80::/10" # IPv6 link-local
+  # Gateway của dmz_net (compose.purple.yaml): kết nối từ host qua cổng publish 127.0.0.1:8088/2222
+  # đi vào container với IP nguồn này. Chặn nó = tự khóa mình khỏi lab.
+  - "198.51.100.1/32"
 
 # Số lượng Sigma rule tối thiểu phải khớp để mở khóa AUTO_EXECUTE cho nguồn thường
 min_sigma_hits_for_auto: 2

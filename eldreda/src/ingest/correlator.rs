@@ -3,6 +3,12 @@ use crate::ingest::queue::Priority;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// Số host tối đa theo dõi đồng thời; vượt ngưỡng thì dọn host không còn tín hiệu trong cửa sổ.
+pub const DEFAULT_MAX_TRACKED_HOSTS: usize = 10_000;
+/// Số tín hiệu tối đa mỗi host (giữ các tín hiệu mới nhất).
+pub const MAX_SIGNALS_PER_HOST: usize = 256;
 
 /// Tín hiệu cảnh báo đã khớp Sigma trên một Host cụ thể (lưu tạm trong cửa sổ trượt 5 phút).
 #[derive(Debug, Clone)]
@@ -30,13 +36,41 @@ pub struct CorrelatedIncident {
 pub struct CrossSourceCorrelator {
     window_secs: i64,
     host_windows: DashMap<String, Vec<HostSignal>>,
+    max_hosts: usize,
+    /// Mốc thời gian sự kiện lớn nhất đã thấy (giây Unix), dùng để dọn host không còn hoạt động.
+    watermark_secs: AtomicI64,
 }
 
 impl CrossSourceCorrelator {
     pub fn new(window_secs: i64) -> Self {
+        Self::with_max_hosts(window_secs, DEFAULT_MAX_TRACKED_HOSTS)
+    }
+
+    pub fn with_max_hosts(window_secs: i64, max_hosts: usize) -> Self {
         Self {
             window_secs,
             host_windows: DashMap::new(),
+            max_hosts,
+            watermark_secs: AtomicI64::new(i64::MIN),
+        }
+    }
+
+    pub fn tracked_hosts(&self) -> usize {
+        self.host_windows.len()
+    }
+
+    fn evict_if_over_capacity(&self) {
+        if self.host_windows.len() <= self.max_hosts {
+            return;
+        }
+        let watermark = self.watermark_secs.load(Ordering::Relaxed);
+        self.host_windows.retain(|_, signals| {
+            signals
+                .iter()
+                .any(|s| watermark.saturating_sub(s.timestamp.timestamp()) <= self.window_secs)
+        });
+        if self.host_windows.len() > self.max_hosts {
+            self.host_windows.clear();
         }
     }
 
@@ -76,6 +110,20 @@ impl CrossSourceCorrelator {
         if sigma_matches.is_empty() {
             return None;
         }
+        self.watermark_secs
+            .fetch_max(timestamp.timestamp(), Ordering::Relaxed);
+        let incident = self.correlate_host(host, timestamp, event_id, sigma_matches);
+        self.evict_if_over_capacity();
+        incident
+    }
+
+    fn correlate_host(
+        &self,
+        host: &str,
+        timestamp: DateTime<Utc>,
+        event_id: &str,
+        sigma_matches: &[SigmaMatch],
+    ) -> Option<CorrelatedIncident> {
         let mut signals = self.host_windows.entry(host.to_lowercase()).or_default();
         signals.retain(|s| (timestamp - s.timestamp).num_seconds().abs() <= self.window_secs);
         for m in sigma_matches {
@@ -86,6 +134,10 @@ impl CrossSourceCorrelator {
                 mitre_technique: m.mitre_technique.clone(),
                 rule_title: m.title.clone(),
             });
+        }
+        if signals.len() > MAX_SIGNALS_PER_HOST {
+            let excess = signals.len() - MAX_SIGNALS_PER_HOST;
+            signals.drain(..excess);
         }
         let net_hit = signals
             .iter()
@@ -195,5 +247,31 @@ mod tests {
                 &[endp_match]
             )
             .is_none());
+    }
+
+    #[test]
+    fn test_correlator_memory_bounded_by_hosts_and_signals_per_host() {
+        let corr = CrossSourceCorrelator::with_max_hosts(300, 50);
+        let t0 = Utc::now();
+        let waf = make_match("waf_nginx", "T1190", "WAF probe");
+        // Kẻ tấn công đổi tên host liên tục để làm phình bộ nhớ
+        for i in 0..500 {
+            corr.ingest_and_correlate(
+                &format!("fake-host-{i}"),
+                t0,
+                "evt",
+                std::slice::from_ref(&waf),
+            );
+            assert!(corr.tracked_hosts() <= 50);
+        }
+        // Một host bị dội 1.000 tín hiệu vẫn chỉ giữ MAX_SIGNALS_PER_HOST tín hiệu mới nhất
+        let corr = CrossSourceCorrelator::new(300);
+        for _ in 0..1_000 {
+            corr.ingest_and_correlate("WEB-PROD-01", t0, "evt", std::slice::from_ref(&waf));
+        }
+        assert_eq!(
+            corr.host_windows.get("web-prod-01").unwrap().len(),
+            MAX_SIGNALS_PER_HOST
+        );
     }
 }

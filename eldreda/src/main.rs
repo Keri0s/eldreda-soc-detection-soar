@@ -14,10 +14,12 @@ use eldreda::domain::{
     WindowsSecurityEvent,
 };
 use eldreda::ingest::api::{build_router, AppState};
+use eldreda::ingest::auth::ApiAuth;
 use eldreda::ingest::correlator::CrossSourceCorrelator;
 use eldreda::ingest::dedup::Deduplicator;
 use eldreda::ingest::queue::{Priority, PriorityAlertQueue};
 use eldreda::ingest::real_cloudtrail::stream_cloudtrail_from_path;
+use eldreda::ingest::worker::run_background_worker;
 use eldreda::storage::athena::{
     generate_athena_ddl, generate_cloudtrail_raw_athena_ddl, s3_partition_key,
 };
@@ -62,8 +64,10 @@ fn load_app_state() -> Result<Arc<AppState>, String> {
         queue: PriorityAlertQueue::new(),
         correlator: CrossSourceCorrelator::new(300),
         metrics: EldredaMetrics::new(),
-        soar_blocklist: SoarBlocklist::new(Some(resolve_repo_path("data/waf_blocklist.conf"))),
-        audit_store: SqliteAuditStore::open(resolve_repo_path("data/audit_hitl.db"))?,
+        // File runtime có thể chưa tồn tại lần chạy đầu: dùng resolve_output_path để luôn nằm trong ./data.
+        soar_blocklist: SoarBlocklist::new(Some(resolve_output_path("data/waf_blocklist.conf"))),
+        audit_store: SqliteAuditStore::open(resolve_output_path("data/audit_hitl.db"))?,
+        api_auth: ApiAuth::from_env()?,
     }))
 }
 
@@ -1009,6 +1013,7 @@ async fn main() {
                 .unwrap_or_else(|e| panic!("Không bind được {addr}: {e}"));
             println!("Eldreda v3.0 HTTP Ingest Server đang lắng nghe tại http://{addr}");
             println!("Endpoints: GET /health | GET /metrics | GET /api/v1/stats | GET /api/v1/soar/blocklist | POST /api/v1/ingest | POST /api/v1/policies/reload | POST /api/v1/hitl/override");
+            tokio::spawn(run_background_worker(Arc::clone(&state)));
             if let Err(err) = axum::serve(listener, build_router(state)).await {
                 eprintln!("[LỖI AXUM SERVER] {err}");
                 std::process::exit(1);

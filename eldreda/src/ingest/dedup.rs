@@ -1,24 +1,64 @@
 use crate::domain::{NormalizedSecurityEvent, TelemetryPayload};
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+
+/// Số fingerprint tối đa giữ trong RAM; vượt ngưỡng thì dọn theo cửa sổ thời gian.
+pub const DEFAULT_MAX_DEDUP_ENTRIES: usize = 100_000;
 
 /// Bộ lọc trùng lặp cửa sổ trượt (Sliding-Window Deduplicator) dùng `DashMap` lock-free theo shard.
 /// Giúp giảm 80–98% bão cảnh báo lặp (Alert Storm) trước khi đẩy vào Sigma/SLM.
 pub struct Deduplicator {
     window_secs: i64,
-    seen: DashMap<String, DateTime<Utc>>,
+    /// Khóa là hash 64-bit (SipHash, khóa ngẫu nhiên mỗi tiến trình) của fingerprint:
+    /// kích thước cố định dù URI/command line do kẻ tấn công gửi dài bao nhiêu.
+    seen: DashMap<u64, DateTime<Utc>>,
+    hasher: RandomState,
+    max_entries: usize,
+    /// Mốc thời gian sự kiện lớn nhất đã thấy (giây Unix), dùng để dọn entry hết hạn.
+    watermark_secs: AtomicI64,
     total_received: AtomicU64,
     total_deduplicated: AtomicU64,
 }
 
 impl Deduplicator {
     pub fn new(window_secs: i64) -> Self {
+        Self::with_max_entries(window_secs, DEFAULT_MAX_DEDUP_ENTRIES)
+    }
+
+    pub fn with_max_entries(window_secs: i64, max_entries: usize) -> Self {
         Self {
             window_secs,
             seen: DashMap::new(),
+            hasher: RandomState::new(),
+            max_entries,
+            watermark_secs: AtomicI64::new(i64::MIN),
             total_received: AtomicU64::new(0),
             total_deduplicated: AtomicU64::new(0),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+
+    /// Bỏ entry đã ra khỏi cửa sổ so với watermark; nếu vẫn quá ngưỡng thì xóa hết
+    /// (dedup "fail-open": thà xử lý trùng còn hơn bỏ sót sự kiện).
+    fn evict_if_over_capacity(&self) {
+        if self.seen.len() <= self.max_entries {
+            return;
+        }
+        let watermark = self.watermark_secs.load(Ordering::Relaxed);
+        self.seen
+            .retain(|_, ts| watermark.saturating_sub(ts.timestamp()) < self.window_secs);
+        if self.seen.len() > self.max_entries {
+            self.seen.clear();
         }
     }
 
@@ -98,8 +138,10 @@ impl Deduplicator {
     ///    Ngược lại: `self.seen.insert(key, now);` rồi trả về `false`.
     pub fn check_and_record(&self, event: &NormalizedSecurityEvent) -> bool {
         self.total_received.fetch_add(1, Ordering::Relaxed);
-        let key = Self::fingerprint(event);
+        let key = self.hasher.hash_one(Self::fingerprint(event));
         let now = event.timestamp;
+        self.watermark_secs
+            .fetch_max(now.timestamp(), Ordering::Relaxed);
         let is_dup = {
             if let Some(last_seen) = self.seen.get(&key) {
                 let elapsed = (now - *last_seen).num_seconds();
@@ -113,6 +155,7 @@ impl Deduplicator {
             return true;
         }
         self.seen.insert(key, now);
+        self.evict_if_over_capacity();
         false
     }
     pub fn total_received(&self) -> u64 {
@@ -210,5 +253,33 @@ mod tests {
             !dedup.check_and_record(&third_after_window),
             "Sau 65s đã hết cửa sổ -> phải cho đi tiếp"
         );
+    }
+
+    #[test]
+    fn test_dedup_memory_stays_bounded_under_unique_event_flood() {
+        let dedup = Deduplicator::with_max_entries(60, 100);
+        let t0 = Utc::now();
+        // 1.000 URI khác nhau trong cùng 1 giây: không có entry nào hết hạn -> vượt ngưỡng thì xóa sạch
+        for i in 0..1_000u64 {
+            let mut evt = make_sqli_event(i, 40000, t0);
+            if let TelemetryPayload::SuricataNetwork(ref mut a) = evt.payload {
+                a.signature_id = i;
+            }
+            dedup.check_and_record(&evt);
+            assert!(dedup.len() <= 100, "Bộ nhớ dedup phải luôn <= max_entries");
+        }
+        // Entry cũ hơn cửa sổ bị dọn trước, entry mới vẫn được giữ để dedup
+        let dedup = Deduplicator::with_max_entries(60, 3);
+        for i in 0..3u64 {
+            let mut evt = make_sqli_event(i, 40000, t0);
+            if let TelemetryPayload::SuricataNetwork(ref mut a) = evt.payload {
+                a.signature_id = i;
+            }
+            dedup.check_and_record(&evt);
+        }
+        let fresh = make_sqli_event(99, 40000, t0 + Duration::seconds(120));
+        assert!(!dedup.check_and_record(&fresh));
+        assert_eq!(dedup.len(), 1, "3 entry quá 60s bị dọn, chỉ còn entry mới");
+        assert!(dedup.check_and_record(&make_sqli_event(100, 40001, t0 + Duration::seconds(121))));
     }
 }
