@@ -1,4 +1,10 @@
 <!-- Custom Detection Rules authored by SOC Analyst (Rule IDs 100601 - 100699) -->
+<!-- ATT&CK note: Wazuh 4.9.2 maps <mitre><id> against its own bundled (older) ATT&CK database, so these rules keep the legacy IDs.
+     custom-eldreda.py forwards rule.mitre.id as siem_mitre_ids; Eldreda normalizes revoked IDs at ingest
+     (eldreda/src/detection/attack_ids.rs), so PIRs only need the current IDs.
+     ATT&CK v20 equivalents (used in data/knowledge/sigma_rules and configs/pirs.yml):
+       T1562.001 -> T1685     Disable or Modify Tools      (Defense Impairment, TA0112)
+       T1070.001 -> T1685.005 Clear Windows Event Logs     (Defense Impairment, TA0112) -->
 <group name="local,custom_soc_detections,">
 
   <!-- Rule giữ chỗ mặc định để Wazuh nạp file XML hợp lệ. Sau Chặng 1 bạn sẽ tự viết các luật thật tại đây (IDs 100601 - 100699). -->

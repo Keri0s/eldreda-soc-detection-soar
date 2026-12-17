@@ -349,6 +349,7 @@ mod tests {
     fn test_tier0_closes_authorized_scanner_404_without_gpu() {
         let (engine, policy) = make_engine_and_policy();
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-t0-scan".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -381,6 +382,7 @@ mod tests {
     fn test_tier0_never_bypasses_prompt_injection_even_from_scanner() {
         let (engine, policy) = make_engine_and_policy();
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-t0-pi".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -415,6 +417,7 @@ mod tests {
     fn test_tier0_confirms_p0_correlated_compromise_instantly() {
         let (engine, policy) = make_engine_and_policy();
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-chain-02".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),

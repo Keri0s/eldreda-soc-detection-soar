@@ -143,6 +143,10 @@ pub struct NormalizedSecurityEvent {
     pub host: String,
     pub severity: Severity,
     pub payload: TelemetryPayload,
+    /// MITRE ATT&CK technique ID do SIEM gửi kèm (Wazuh `rule.mitre.id`), có thể là ID cũ.
+    /// Được chuẩn hóa sang ATT&CK hiện hành ở tầng ingest trước khi đánh giá PIR.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub siem_mitre_ids: Vec<String>,
 }
 
 impl NormalizedSecurityEvent {

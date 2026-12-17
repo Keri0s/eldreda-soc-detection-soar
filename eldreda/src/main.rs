@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use eldreda::ai::hybrid_rag::HybridRagEngine;
 use eldreda::ai::ollama::OllamaClient;
 use eldreda::ai::triage::TwoTierTriageEngine;
+use eldreda::detection::attack_ids::merge_techniques;
 use eldreda::detection::authority::ResponseAuthorityStore;
 use eldreda::detection::harness::PIIMasker;
 use eldreda::detection::pir::PirStore;
@@ -141,6 +142,7 @@ fn run_benchmark(total_events: usize) -> Result<(), String> {
         let ts = base_ts + Duration::milliseconds((i % 2000) as i64);
         let evt = match i % 5 {
             0 => NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: format!("bench-sqli-{i}"),
                 timestamp: ts,
                 host: format!("WEB-PROD-{:02}", (i % 4) + 1),
@@ -161,6 +163,7 @@ fn run_benchmark(total_events: usize) -> Result<(), String> {
                 }),
             },
             1 => NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: format!("bench-sysmon-{i}"),
                 timestamp: ts,
                 host: format!("WEB-PROD-{:02}", (i % 4) + 1),
@@ -174,6 +177,7 @@ fn run_benchmark(total_events: usize) -> Result<(), String> {
                 }),
             },
             2 => NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: format!("bench-winsec-{i}"),
                 timestamp: ts,
                 host: "DC-CORP-01".to_string(),
@@ -187,6 +191,7 @@ fn run_benchmark(total_events: usize) -> Result<(), String> {
                 }),
             },
             _ => NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: format!("bench-scan-{i}"),
                 timestamp: ts,
                 host: "WEB-PROD-01".to_string(),
@@ -601,8 +606,11 @@ fn run_evaluate_ocsf(input_rel: &str) -> Result<(), String> {
         let matches = sigma.evaluate(&evt, &policy);
         if !matches.is_empty() {
             alerted_events += 1;
-            let mitre_refs: Vec<&str> =
-                matches.iter().map(|m| m.mitre_technique.as_str()).collect();
+            let pir_ttps = merge_techniques(
+                matches.iter().map(|m| m.mitre_technique.as_str()),
+                &evt.siem_mitre_ids,
+            );
+            let mitre_refs: Vec<&str> = pir_ttps.iter().map(String::as_str).collect();
             let base_prio = if matches.iter().any(|m| m.severity == Severity::Critical) {
                 Priority::P0Critical
             } else {

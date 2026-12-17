@@ -94,13 +94,21 @@ def build_ocsf_event(alert: dict) -> dict | None:
     else:
         return None
 
-    return {
+    event = {
         "event_id": event_uid,
         "timestamp": ts,
         "host": host,
         "severity": severity,
         "payload": payload,
     }
+    # Wazuh 4.9.2 gửi ID ATT&CK cũ (vd. T1562.001); Eldreda tự chuẩn hóa sang ATT&CK hiện hành khi ingest.
+    mitre_ids = rule.get("mitre", {}).get("id", [])
+    if isinstance(mitre_ids, str):
+        mitre_ids = [mitre_ids]
+    mitre_ids = [str(m).strip() for m in mitre_ids if str(m).strip()]
+    if mitre_ids:
+        event["siem_mitre_ids"] = mitre_ids
+    return event
 
 
 def main() -> int:

@@ -1,3 +1,4 @@
+use crate::detection::attack_ids::merge_techniques;
 use crate::detection::authority::{
     AuthorityDecision, AuthorityTier, EvidenceContext, ResponseAuthorityStore,
 };
@@ -217,15 +218,29 @@ async fn ingest_handler(
         let base_priority = if incident.is_some() || has_prompt_injection || is_critical_crown_jewel
         {
             Priority::P0Critical
-        } else if !matches.is_empty() || event.severity == Severity::High {
+        } else if !matches.is_empty()
+            || matches!(event.severity, Severity::Critical | Severity::High)
+        {
             Priority::P1High
         } else {
             Priority::P2Normal
         };
 
-        let matched_ttps: Vec<&str> = matches.iter().map(|m| m.mitre_technique.as_str()).collect();
-        let pir_eval = pirs.evaluate(base_priority, event.host_key(), &matched_ttps);
+        // Ưu tiên (PIR): gộp kỹ thuật từ Sigma và từ Wazuh `rule.mitre.id`, chuẩn hóa về ATT&CK hiện hành.
+        let sigma_ttps: Vec<&str> = matches.iter().map(|m| m.mitre_technique.as_str()).collect();
+        let pir_ttps = merge_techniques(sigma_ttps.iter().copied(), &event.siem_mitre_ids);
+        let pir_refs: Vec<&str> = pir_ttps.iter().map(String::as_str).collect();
+        let pir_eval = pirs.evaluate(base_priority, event.host_key(), &pir_refs);
         let priority = pir_eval.effective_priority;
+
+        // TSRO Evidence Gate: chỉ tính rủi ro PIR từ Sigma do Eldreda tự kiểm chứng.
+        // Tag do SIEM/sensor gửi kèm được phép nâng ưu tiên nhưng KHÔNG được mở khóa AUTO_EXECUTE.
+        let authority_risk_score = if event.siem_mitre_ids.is_empty() {
+            pir_eval.total_risk_score
+        } else {
+            pirs.evaluate(base_priority, event.host_key(), &sigma_ttps)
+                .total_risk_score
+        };
 
         if let Some(ref inc) = incident {
             state.metrics.inc_correlated(1);
@@ -252,7 +267,7 @@ async fn ingest_handler(
                     source_tag,
                     sigma_hit_count: matches.len(),
                     has_correlated_incident: incident.is_some(),
-                    pir_risk_score: pir_eval.total_risk_score,
+                    pir_risk_score: authority_risk_score,
                 });
                 if decision.authority_tier == AuthorityTier::AutoExecute {
                     let ttl_secs = decision.allowed_ttl_secs.unwrap_or(900);
@@ -479,6 +494,7 @@ max_failed_logons_threshold: 5
 
         let batch = vec![
             NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: "evt-chain-net".to_string(),
                 timestamp: t0,
                 host: "WEB-PROD-01".to_string(),
@@ -501,6 +517,7 @@ max_failed_logons_threshold: 5
                 }),
             },
             NormalizedSecurityEvent {
+                siem_mitre_ids: Vec::new(),
                 event_id: "evt-chain-sysmon".to_string(),
                 timestamp: t0 + Duration::seconds(4),
                 host: "WEB-PROD-01".to_string(),
@@ -560,6 +577,7 @@ max_failed_logons_threshold: 5
     async fn test_api_cowrie_honeypot_triggers_soar_blocklist_automatically() {
         let state = make_test_state();
         let cowrie_evt = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-api-cowrie-01".to_string(),
             timestamp: Utc::now(),
             host: "COWRIE-01".to_string(),
@@ -610,6 +628,7 @@ max_failed_logons_threshold: 5
     async fn test_api_closed_loop_hitl_false_positive_triggers_soar_rollback() {
         let state = make_test_state();
         let cowrie_evt = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-api-rollback-01".to_string(),
             timestamp: Utc::now(),
             host: "COWRIE-01".to_string(),
@@ -685,6 +704,7 @@ max_failed_logons_threshold: 5
     async fn test_api_protected_cidr_downgrades_soar_to_prepare_hitl() {
         let state = make_test_state();
         let internal_cowrie_evt = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-api-protected-01".to_string(),
             timestamp: Utc::now(),
             host: "COWRIE-01".to_string(),
@@ -733,5 +753,95 @@ max_failed_logons_threshold: 5
         let block_body = block_resp.into_body().collect().await.unwrap().to_bytes();
         let block_json: serde_json::Value = serde_json::from_slice(&block_body).unwrap();
         assert_eq!(block_json["active_count"], 0);
+    }
+
+    /// Gửi 1 sự kiện JSON giống hệt payload của bridge `configs/wazuh/custom-eldreda.py`.
+    async fn ingest_bridge_json(state: &Arc<AppState>, body: serde_json::Value) -> IngestResponse {
+        let resp = build_router(Arc::clone(state))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ingest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn wazuh_logon_on_erp(siem_mitre_ids: &[&str]) -> serde_json::Value {
+        serde_json::json!({
+            "event_id": "wazuh-1-c02-test",
+            "timestamp": Utc::now().to_rfc3339(),
+            "host": "APP-ERP-01",
+            "severity": "CRITICAL",
+            "siem_mitre_ids": siem_mitre_ids,
+            "payload": {
+                "source_type": "WindowsSecurity",
+                "data": {
+                    "host": "APP-ERP-01",
+                    "event_id": 4624,
+                    "target_user": "CORP\\adm_tuan",
+                    "src_ip": "10.0.10.29",
+                    "logon_type": 3
+                }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn test_api_critical_wazuh_alert_without_sigma_match_is_p1_not_p2() {
+        // APP-ERP-01 không phải crown jewel, không trúng Sigma: alert Wazuh level >= 12 phải ở P1High
+        let state = make_test_state();
+        let parsed = ingest_bridge_json(&state, wazuh_logon_on_erp(&[])).await;
+        assert_eq!(parsed.sigma_hits, 0);
+        assert_eq!(state.queue.pop().unwrap().priority, Priority::P1High);
+    }
+
+    #[tokio::test]
+    async fn test_api_legacy_wazuh_mitre_id_is_normalized_and_elevates_pir_006() {
+        // Wazuh 4.9.2 gửi ID cũ T1562.001 -> chuẩn hóa thành T1685 -> PIR-006 nâng P0Critical
+        let state = make_test_state();
+        let parsed = ingest_bridge_json(&state, wazuh_logon_on_erp(&["T1562.001"])).await;
+        assert_eq!(parsed.sigma_hits, 0);
+        assert_eq!(state.queue.pop().unwrap().priority, Priority::P0Critical);
+    }
+
+    #[tokio::test]
+    async fn test_api_siem_mitre_ids_cannot_unlock_auto_execute() {
+        // Sensor gửi kèm T1098 (PIR-002, risk 50 >= 40) nhưng Evidence Gate chỉ tin Sigma của Eldreda
+        let state = make_test_state();
+        let waf_evt = serde_json::json!({
+            "event_id": "wazuh-2-waf-test",
+            "timestamp": Utc::now().to_rfc3339(),
+            "host": "EDGE-WAF-01",
+            "severity": "HIGH",
+            "siem_mitre_ids": ["T1098"],
+            "payload": {
+                "source_type": "WafNginxEvent",
+                "data": {
+                    "host": "EDGE-WAF-01",
+                    "src_ip": "203.0.113.50",
+                    "method": "GET",
+                    "uri": "/rest/products/search?q=UNION%20SELECT%20email,password",
+                    "status": 200,
+                    "user_agent": "sqlmap/1.8",
+                    "blocked_by_waf": false
+                }
+            }
+        });
+        let parsed = ingest_bridge_json(&state, waf_evt).await;
+        assert_eq!(parsed.sigma_hits, 1);
+        assert_eq!(parsed.authority_decisions.len(), 1);
+        assert_eq!(
+            parsed.authority_decisions[0].authority_tier,
+            AuthorityTier::PrepareHitl
+        );
+        // Ưu tiên vẫn được nâng nhờ PIR-002 (tag SIEM được phép nâng ưu tiên)
+        assert_eq!(state.queue.pop().unwrap().priority, Priority::P0Critical);
     }
 }

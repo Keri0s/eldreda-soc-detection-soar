@@ -122,6 +122,7 @@ mod tests {
 
     fn dummy_event(id: &str) -> NormalizedSecurityEvent {
         NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: id.to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),

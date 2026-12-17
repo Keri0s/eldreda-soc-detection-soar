@@ -141,6 +141,7 @@ mod tests {
 
     fn make_sqli_event(flow_id: u64, src_port: u16, ts: DateTime<Utc>) -> NormalizedSecurityEvent {
         NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: format!("evt-{flow_id}"),
             timestamp: ts,
             host: "WEB-PROD-01".to_string(),

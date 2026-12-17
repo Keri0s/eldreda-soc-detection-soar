@@ -668,6 +668,7 @@ max_failed_logons_threshold: 10
 
         // Kẻ tấn công dùng IP ngoài 198.51.100.45 giả User-Agent "Nessus/10.0" để bắn SQLi HTTP 200
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-sqli-spoof".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -702,6 +703,7 @@ max_failed_logons_threshold: 10
 
         // Trường hợp 1: IP 192.168.1.50 + Nessus Scanner 10.6 -> lọc sạch nhiễu
         let event_nessus = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-scanner-ok-1".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -724,6 +726,7 @@ max_failed_logons_threshold: 10
 
         // Trường hợp 2: IP thuộc dải CIDR 10.200.0.0/24 từ tier0_policies.yml + Acunetix -> cũng lọc sạch nhờ PolicyStore
         let event_acunetix = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-scanner-ok-2".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -754,6 +757,7 @@ max_failed_logons_threshold: 10
         let policy = load_test_policy();
 
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-pi-01".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -790,6 +794,7 @@ max_failed_logons_threshold: 10
         let policy = load_test_policy();
 
         let webshell_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-sysmon-01".to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),
@@ -804,6 +809,7 @@ max_failed_logons_threshold: 10
         };
 
         let benign_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-sysmon-ok".to_string(),
             timestamp: Utc::now(),
             host: "WS-STAFF-02".to_string(),
@@ -832,6 +838,7 @@ max_failed_logons_threshold: 10
         let policy = load_test_policy();
 
         let win_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-winsec-4625".to_string(),
             timestamp: Utc::now(),
             host: "DC-CORP-01".to_string(),
@@ -879,6 +886,7 @@ level: medium
         let policy = load_test_policy();
 
         let event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-whoami-01".to_string(),
             timestamp: Utc::now(),
             host: "WS-DEV-09".to_string(),
@@ -904,6 +912,7 @@ level: medium
         let policy = load_test_policy();
 
         let cowrie_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-cowrie-sigma".to_string(),
             timestamp: Utc::now(),
             host: "COWRIE-01".to_string(),
@@ -924,6 +933,7 @@ level: medium
         assert_eq!(c_hits[0].matched_source, "cowrie_honeypot");
 
         let waf_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-waf-sigma".to_string(),
             timestamp: Utc::now(),
             host: "EDGE-WAF-01".to_string(),
@@ -951,6 +961,7 @@ level: medium
         let policy = load_test_policy();
 
         let iam_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-aws-iam".to_string(),
             timestamp: Utc::now(),
             host: "aws-ap-southeast-1".to_string(),
@@ -974,6 +985,7 @@ level: medium
         assert_eq!(iam_hits[0].matched_source, "aws_cloudtrail");
 
         let s3_event = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: "evt-aws-s3".to_string(),
             timestamp: Utc::now(),
             host: "aws-ap-southeast-1".to_string(),

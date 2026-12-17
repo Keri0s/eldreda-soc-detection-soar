@@ -222,6 +222,7 @@ mod tests {
 
     fn sample_event_and_verdict(event_id: &str) -> (NormalizedSecurityEvent, TriageVerdict) {
         let evt = NormalizedSecurityEvent {
+            siem_mitre_ids: Vec::new(),
             event_id: event_id.to_string(),
             timestamp: Utc::now(),
             host: "WEB-PROD-01".to_string(),

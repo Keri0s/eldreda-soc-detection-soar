@@ -165,6 +165,7 @@ pub fn convert_raw_cloudtrail(
     let host = format!("aws-{aws_region}");
 
     let norm = NormalizedSecurityEvent {
+        siem_mitre_ids: Vec::new(),
         event_id: event_id.clone(),
         timestamp,
         host,
