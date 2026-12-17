@@ -48,3 +48,6 @@ target/
 # Raw heavy research files (PDFs, slides, screenshots from Research Chat)
 docs/research/raw/*
 !docs/research/raw/.gitkeep
+
+# Local agent skills (security-audit tooling) - never publish
+.agent/
