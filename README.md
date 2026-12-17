@@ -53,6 +53,7 @@ Architecture details: [closed-loop overview](docs/architecture/eldreda_v3_closed
 * API tokens are static shared secrets from `.env` (no rotation, no mTLS).
 * The local-LLM triage code (`eldreda/src/ai/`) is not wired into the live pipeline yet; live verdicts are rule-based.
 * Still open from the security review: the WAF blocklist file is not written atomically, IPv4-mapped IPv6 addresses are not normalized before the protected-range check, and the Nginx container can read all of `./data`.
+* The WAF and honeypot containers also sit on a routable ingress network (needed to publish ports to the host), so a compromised Nginx or Cowrie could reach the SOC network; the API tokens are the remaining control there. On Docker Desktop, only `internal: true` networks were actually isolated from each other.
 * `T1569.002` (service execution, e.g. PsExec) is covered by Wazuh rule `100604` only; there is no Sigma rule for it yet.
 * CI checks the Rust code and Sigma syntax. Wazuh rules are not tested in CI.
 * Single-node lab; no high availability or multi-tenant setup.
@@ -79,7 +80,7 @@ cargo run --release --manifest-path eldreda/Cargo.toml -- ingest-cloudtrail-arch
 cargo run --release --manifest-path eldreda/Cargo.toml -- serve 8002
 
 # Wazuh manager + Eldreda (Case 01) / purple-team lab (Juice Shop, WAF, Cowrie, Grafana).
-# The purple lab uses 3 networks: the attacker container only reaches the WAF and honeypot, never the app or the SOC services.
+# The purple lab uses 4 networks. The attacker container sits on an internal network and only reaches the WAF and honeypot (verified 2026-12-17).
 docker compose -f compose.case01.yaml up -d
 docker compose -f compose.purple.yaml up -d
 ```

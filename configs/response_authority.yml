@@ -14,9 +14,8 @@ protected_cidrs:
   - "100.64.0.0/10" # CGNAT (RFC 6598)
   - "fc00::/7" # IPv6 ULA
   - "fe80::/10" # IPv6 link-local
-  # Gateway của dmz_net (compose.purple.yaml): kết nối từ host qua cổng publish 127.0.0.1:8088/2222
-  # đi vào container với IP nguồn này. Chặn nó = tự khóa mình khỏi lab.
-  - "198.51.100.1/32"
+# Kết nối từ host qua cổng publish 127.0.0.1:8088/2222 đi vào edge_waf/cowrie qua gateway của
+# ingress_net (172.28.3.0/24, compose.purple.yaml), đã nằm trong 172.16.0.0/12 ở trên.
 
 # Số lượng Sigma rule tối thiểu phải khớp để mở khóa AUTO_EXECUTE cho nguồn thường
 min_sigma_hits_for_auto: 2

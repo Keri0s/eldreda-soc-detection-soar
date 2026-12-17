@@ -1,14 +1,24 @@
-# Purple Team range: 3 mạng tách biệt theo vùng tin cậy.
-#   dmz_net (198.51.100.0/24, RFC 5737 TEST-NET-2 = "Internet giả lập"): redteam, edge_waf, cowrie
-#   app_net (internal, không ra Internet): edge_waf -> juice_shop  (redteam KHÔNG vào thẳng được app)
-#   soc_net: eldreda_core, purple_shipper, prometheus, grafana     (redteam KHÔNG chạm được control plane)
+# Purple Team range: 4 mạng tách biệt theo vùng tin cậy.
+#   dmz_net (internal, 198.51.100.0/24 = "Internet giả lập"): redteam, edge_waf, cowrie
+#   app_net (internal): edge_waf -> juice_shop
+#   ingress_net: edge_waf, cowrie   (chỉ để publish cổng 8088/2222 ra 127.0.0.1 của host)
+#   soc_net: eldreda_core, purple_shipper, prometheus, grafana
+# Chỉ mạng internal mới thật sự cô lập: Docker Desktop vẫn route giữa các bridge network thường
+# qua gateway của host (đã kiểm chứng 2026-12-17). Vì vậy redteam chỉ nằm trên dmz_net (internal),
+# không có gateway nào để đi tới app_net, ingress_net hay soc_net.
 # Secrets (token Eldreda, mật khẩu Grafana) đọc từ file .env (xem .env.example, không commit).
 networks:
   dmz_net:
     driver: bridge
+    internal: true
     ipam:
       config:
         - subnet: 198.51.100.0/24
+  ingress_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.3.0/24
   app_net:
     driver: bridge
     internal: true
@@ -58,6 +68,8 @@ services:
         ipv4_address: 198.51.100.20
       app_net:
         ipv4_address: 172.28.1.20
+      ingress_net:
+        ipv4_address: 172.28.3.20
     restart: unless-stopped
 
   # 3. SSH/Telnet Deception Honeypot (Zero-False-Positive Telemetry)
@@ -71,6 +83,8 @@ services:
     networks:
       dmz_net:
         ipv4_address: 198.51.100.30
+      ingress_net:
+        ipv4_address: 172.28.3.30
     restart: unless-stopped
 
   # 4. Eldreda v3.0 Pure Rust SOC Core (Axum + YAML Sigma + SOAR Active Containment)
@@ -112,12 +126,11 @@ services:
         ipv4_address: 172.28.2.50
     restart: unless-stopped
 
-  # 6. Isolated Red Team Attacker CLI (chỉ thấy edge_waf và cowrie trên dmz_net)
+  # 6. Isolated Red Team Attacker CLI (chỉ thấy edge_waf và cowrie trên dmz_net; công cụ cài sẵn lúc build)
   redteam:
-    image: alpine:3.20
+    build:
+      context: ./configs/redteam
     container_name: redteam
-    command: >
-      /bin/sh -c "apk add --no-cache curl openssh-client nmap && tail -f /dev/null"
     depends_on:
       - edge_waf
       - cowrie_honeypot
