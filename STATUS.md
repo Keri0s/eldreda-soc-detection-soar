@@ -2,7 +2,7 @@
 
 **Thời điểm cập nhật:** 2026-12-08  
 **Định vị kiến trúc:** **Wazuh SIEM/XDR** (Trung tâm Điều tra & Threat Hunting) + **Eldreda Pure Rust v3.0 Sidecar** (AI Triage, PIR-as-Code, TSRO Bounded Authority & HITL Rollback) + **AWS S3/Athena Lakehouse**  
-**Kiểm thử tự động:** **75 / 75 Rust `cargo test` PASS (0 warnings)** | Bản lịch sử Python v2.0 (`56/56 pytest`) lưu tại [`archive/python_v2/`](archive/python_v2/README.md)  
+**Kiểm thử tự động:** **90 / 90 Rust `cargo test` PASS (0 warnings)** | Bản lịch sử Python v2.0 (`56/56 pytest`) lưu tại [`archive/python_v2/`](archive/python_v2/README.md)  
 **Tài liệu cốt lõi:** [00_INDEX.md](docs/00_INDEX.md) | [Sơ đồ Kiến trúc Toàn cảnh](docs/architecture/eldreda_v3_closed_loop_overview.md) | [Kho Hồ sơ Điều tra (`investigations/`)](docs/investigations/README.md)
 
 ---
@@ -12,7 +12,7 @@
 | Hạng mục | Thành quả Đã Kiểm Chứng | Vị trí Lưu trữ | Trạng thái |
 | :--- | :--- | :--- | :---: |
 | **Bản mẫu Python v2.0 (Lịch sử)** | Kiểm chứng `qwen2.5:3b` trên RTX 3050 (`2.90 GB VRAM`, `F1 100% / FNR 0%`), `56/56 pytest PASS`. | [`archive/python_v2/`](archive/python_v2/README.md) | ✅ ĐÃ LƯU TRỮ |
-| **Lõi Eldreda Pure Rust v3.0 Sidecar** | Single Binary `14.49 MB`, `1,897,857 EPS` (`P50 = 0.40 us`), `13` Sigma YAML, Streaming `.tar/.json.gz` CloudTrail, Correlator 5 phút, SQLite WAL, Arrow Parquet Zstd, Athena Hive DDL. | [`eldreda/`](eldreda/) | ✅ 75/75 PASS |
+| **Lõi Eldreda Pure Rust v3.0 Sidecar** | Single Binary `14.49 MB`, `1,897,857 EPS` (`P50 = 0.40 us`), `13` Sigma YAML, Streaming `.tar/.json.gz` CloudTrail, Correlator 5 phút, SQLite WAL, Arrow Parquet Zstd, Athena Hive DDL. | [`eldreda/`](eldreda/) | ✅ 90/90 PASS |
 | **Purple Team Range & Live SOAR** | 8 container Docker (`Juice Shop`, `Nginx WAF`, `Cowrie`, `Eldreda`, `Prometheus/Grafana`), chặn sống `403 Forbidden`. | [`compose.purple.yaml`](compose.purple.yaml), [`stage2_incident_report.md`](docs/reports/stage2_incident_report.md) | ✅ HOÀN THÀNH |
 | **Closed-Loop 2026 (PIR + TSRO)** | `PIR-as-Code` (`configs/pirs.yml`) + `TSRO Bounded Authority` (`configs/response_authority.yml`) + `POST /api/v1/hitl/override` Auto-Rollback. | [`configs/pirs.yml`](configs/pirs.yml), [`configs/response_authority.yml`](configs/response_authority.yml) | ✅ HOÀN THÀNH |
 

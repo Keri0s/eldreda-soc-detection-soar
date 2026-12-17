@@ -11,7 +11,7 @@ A home SOC lab built around **Wazuh SIEM**. I investigate multi-stage attacks in
 * **Investigation:** 3 end-to-end incident reports with UTC timelines, MITRE ATT&CK mapping, the queries used, and the reasoning for ruling out benign activity (scanners, admin scripts, failed logons).
 * **Detection engineering:** 8 custom Wazuh rules and 13 Sigma rules, tuned on real public data: endpoint recall **7 → 31 hits** on `splunk/attack_data`, cloud noise **41,605 → 465 matches** on 1.94M `flaws.cloud` CloudTrail events.
 * **Cloud threat hunting:** CloudTrail stored as Parquet on S3 and queried with Amazon Athena, including an IMDSv1 SSRF hunt (651 external IPs using one EC2 instance role).
-* **Engineering hygiene:** CI on every push (rustfmt, clippy, 75 Rust tests, Sigma validation), rules mapped to ATT&CK v20.1.
+* **Engineering hygiene:** CI on every push (rustfmt, clippy, 90 Rust tests, Sigma validation), rules mapped to ATT&CK v20.1.
 
 ## Investigations
 
@@ -27,11 +27,11 @@ Case reports are written in Vietnamese. ATT&CK IDs in the reports follow the ver
 ## How it fits together
 
 1. Wazuh collects and decodes logs and fires custom rules (`configs/wazuh/local_rules.xml`).
-2. A Wazuh integration (`configs/wazuh/custom-eldreda.py`) forwards alerts, including their ATT&CK IDs, to Eldreda's `/api/v1/ingest`.
+2. A Wazuh integration (`configs/wazuh/custom-eldreda.py`) forwards alerts, including their ATT&CK IDs, to Eldreda's `/api/v1/ingest` using a sensor token. Sensors can only ingest; stats, blocklist, overrides and policy reload need a separate admin token.
 3. Eldreda deduplicates, re-evaluates the event with Sigma, and normalizes revoked ATT&CK IDs (Wazuh 4.9.2 still uses pre-v20 IDs).
 4. Priority rules in YAML (`configs/pirs.yml`) raise priority for crown-jewel hosts and high-impact techniques.
 5. Response rules (`configs/response_authority.yml`) decide between *recommend*, *wait for analyst approval* and *auto-block with a TTL* (15 min default, 1 h max). Internal ranges are never auto-blocked, and ATT&CK tags sent by a sensor cannot unlock auto-blocking on their own.
-6. An analyst can mark a verdict as a false positive (`POST /api/v1/hitl/override`), which removes the block from the Nginx WAF.
+6. Every auto-block is written to the SQLite audit table. An analyst can mark it as a false positive (`POST /api/v1/hitl/override`), which removes the block from the Nginx WAF. The rollback must name the event that caused the block and is recorded in the audit row.
 7. Verdicts are archived as Parquet (Zstd) for S3/Athena.
 
 Architecture details: [closed-loop overview](docs/architecture/eldreda_v3_closed_loop_overview.md) · [purple-team lab](docs/architecture/stage2_purple_team_architecture.md) · [AWS lakehouse](docs/architecture/stage3_aws_cloud_architecture.md) · [threat model](docs/security/threat-model.md)
@@ -50,17 +50,19 @@ Architecture details: [closed-loop overview](docs/architecture/eldreda_v3_closed
 ## Known limitations
 
 * Cases 01–03 use lab-generated logs, not production telemetry. Case 04 is the real-data check.
-* The HTTP API has no authentication yet. It binds to `127.0.0.1` by default, but any container on the Docker network can call policy reload and analyst override.
+* API tokens are static shared secrets from `.env` (no rotation, no mTLS).
+* The local-LLM triage code (`eldreda/src/ai/`) is not wired into the live pipeline yet; live verdicts are rule-based.
+* Still open from the security review: the WAF blocklist file is not written atomically, IPv4-mapped IPv6 addresses are not normalized before the protected-range check, and the Nginx container can read all of `./data`.
 * `T1569.002` (service execution, e.g. PsExec) is covered by Wazuh rule `100604` only; there is no Sigma rule for it yet.
 * CI checks the Rust code and Sigma syntax. Wazuh rules are not tested in CI.
 * Single-node lab; no high availability or multi-tenant setup.
 
 ## Quick start
 
-Requires Rust (stable). Docker Desktop is needed only for the Wazuh and purple-team stacks.
+Requires Rust (stable). Docker Desktop is needed only for the Wazuh and purple-team stacks. Copy `.env.example` to `.env` and fill in the two API tokens and the Grafana password first; the server and both Compose stacks refuse to start without them.
 
 ```powershell
-# Tests (75)
+# Tests (90)
 cargo test --manifest-path eldreda/Cargo.toml
 
 # Replay Case 03 CloudTrail -> Sigma + priority -> Parquet + Athena DDL
@@ -73,10 +75,11 @@ cargo run --release --manifest-path eldreda/Cargo.toml -- evaluate-ocsf
 ./scripts/fetch_flaws_cloudtrail.ps1      # ~240 MB, MD5-verified
 cargo run --release --manifest-path eldreda/Cargo.toml -- ingest-cloudtrail-archive
 
-# HTTP sidecar on 127.0.0.1:8002
+# HTTP sidecar on 127.0.0.1:8002 (reads ELDREDA_INGEST_TOKEN / ELDREDA_ADMIN_TOKEN from the environment)
 cargo run --release --manifest-path eldreda/Cargo.toml -- serve 8002
 
-# Wazuh manager + Eldreda (Case 01) / purple-team lab (Juice Shop, WAF, Cowrie, Grafana)
+# Wazuh manager + Eldreda (Case 01) / purple-team lab (Juice Shop, WAF, Cowrie, Grafana).
+# The purple lab uses 3 networks: the attacker container only reaches the WAF and honeypot, never the app or the SOC services.
 docker compose -f compose.case01.yaml up -d
 docker compose -f compose.purple.yaml up -d
 ```

@@ -45,6 +45,7 @@ Trang mục lục duy nhất giúp điều hướng nhanh toàn bộ tài liệu
 | [python_vs_rust_benchmark.md](reports/python_vs_rust_benchmark.md) | Đối đầu hiệu năng Python v2.0 vs Rust v3.0 (`1.89M EPS`, `P50 = 0.40 us`) |
 | [stage2_incident_report.md](reports/stage2_incident_report.md) | Báo cáo sự cố 6 pha SANS PICERL từ bài tập Purple Team live |
 | [benchmark_report.md](reports/benchmark_report.md) | Báo cáo benchmark SLM `qwen2.5:3b` trên RTX 3050 (`F1 100% / FNR 0%`) |
+| [lab_rerun_checklist_2026-12-17.md](reports/lab_rerun_checklist_2026-12-17.md) | Checklist chạy lại lab sau đợt vá bảo mật (token API, tách mạng Docker, rollback HITL) |
 
 ---
 
