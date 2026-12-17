@@ -6,10 +6,10 @@ references:
     - https://attack.mitre.org/techniques/T1190/
 modified: 2026-11-24
 author: Kerios
-date: 24-11-2026
+date: 2026-11-24
 
 tags:
-    - attack.initial_access
+    - attack.initial-access
     - attack.t1190
 logsource:
     product: suricata

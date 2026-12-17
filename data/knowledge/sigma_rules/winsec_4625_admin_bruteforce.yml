@@ -5,7 +5,7 @@ description: Detects failed network logon attempts (Event ID 4625, Logon Type 3)
 author: Kerios
 date: 2026-11-29
 tags:
-    - attack.credential_access
+    - attack.credential-access
     - attack.t1110
 logsource:
     product: windows

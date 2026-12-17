@@ -5,7 +5,7 @@ description: Detects suspicious AWS IAM privilege escalation API calls or unauth
 author: Kerios
 date: 2026-11-30
 tags:
-    - attack.privilege_escalation
+    - attack.privilege-escalation
     - attack.t1098
 logsource:
     product: aws
