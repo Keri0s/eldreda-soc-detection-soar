@@ -44,10 +44,22 @@ jobs:
       # Fails on rule parsing errors. Validation issues (e.g. ATT&CK tag drift) are reported but do not fail the job.
       - run: sigma check data/knowledge/sigma_rules
 
+  python:
+    name: Python (shipper, Wazuh bridge, dataset scripts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pytest==8.3.4"
+      - run: python -m py_compile scripts/*.py configs/wazuh/*.py
+      - run: python -m pytest tests/python -q
+
   docker:
     name: Publish image to GHCR
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [rust, sigma]
+    needs: [rust, sigma, python]
     runs-on: ubuntu-latest
     permissions:
       contents: read
