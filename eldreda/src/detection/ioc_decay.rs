@@ -17,19 +17,8 @@ pub struct IocDecayResult {
     pub needs_fresh_reevaluation: bool,
 }
 
-/// **TODO #3 của bạn:** Tính điểm suy giảm rủi ro IOC theo công thức $S(t) = S_0 \cdot e^{-\lambda t}$.
-///
-/// Gợi ý từng bước:
-/// 1. `let age = age_days.max(0.0);`
-/// 2. `let lam = 2.0_f64.ln() / half_life_days;`
-/// 3. `let decayed = base_score * (-lam * age).exp();`
-/// 4. Làm tròn 2 chữ số thập phân: `let effective_score = (decayed * 100.0).round() / 100.0;`
-/// 5. `let is_expired = age > ttl_days;`
-/// 6. Trả về `IocDecayResult`:
-///    - `base_score`, `age_days: age`, `effective_score`
-///    - `ioc_status: if is_expired { IocStatus::HistoricalExpired } else { IocStatus::Fresh }`
-///    - `allow_tier0_autoblock: !is_expired && effective_score >= 80.0`
-///    - `needs_fresh_reevaluation: is_expired`
+/// Điểm rủi ro IOC suy giảm theo $S(t) = S_0 e^{-\lambda t}$ với $\lambda = \ln 2 / \text{half\_life\_days}$, làm tròn 2 chữ số.
+/// IOC quá `ttl_days` bị đánh dấu hết hạn và cần đánh giá lại; chỉ IOC còn hạn với điểm ≥ 80 mới được tự động chặn ở Tier 0.
 pub fn apply_ioc_ttl_decay(
     base_score: f64,
     age_days: f64,

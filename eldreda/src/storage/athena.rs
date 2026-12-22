@@ -1,18 +1,7 @@
 use chrono::{DateTime, Utc};
 
-/// **TODO #1 của bạn:** Tạo S3 Hive Partition Key tối ưu chi phí cho Amazon Athena.
-///
-/// Ví dụ: `s3_partition_key("eldreda-lakehouse", 2026-11-30, "batch01")`
-/// ➔ `"eldreda-lakehouse/year=2026/month=11/day=30/eldreda_batch01.parquet"`
-///
-/// Gợi ý từng bước:
-/// 1. Cắt dấu `/` dư ở đầu/cuối `prefix`: `let clean_prefix = prefix.trim_matches('/');`
-/// 2. Tách ngày chuẩn zero-padded 2 chữ số từ `ts`:
-///    `let year = ts.format("%Y");`
-///    `let month = ts.format("%m");`
-///    `let day = ts.format("%d");`
-/// 3. Nếu `clean_prefix.is_empty()`: trả `format!("year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet")`
-///    Ngược lại trả `format!("{clean_prefix}/year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet")`.
+/// S3 key phân vùng kiểu Hive cho Athena, ví dụ `s3_partition_key("eldreda-lakehouse", 2026-11-30, "batch01")`
+/// ➔ `eldreda-lakehouse/year=2026/month=11/day=30/eldreda_batch01.parquet`.
 pub fn s3_partition_key(prefix: &str, ts: DateTime<Utc>, batch_id: &str) -> String {
     let clean_prefix = prefix.trim_matches('/');
     let year = ts.format("%Y");
@@ -24,37 +13,7 @@ pub fn s3_partition_key(prefix: &str, ts: DateTime<Utc>, batch_id: &str) -> Stri
     format!("{clean_prefix}/year={year}/month={month}/day={day}/eldreda_{batch_id}.parquet")
 }
 
-/// **TODO #2 của bạn:** Sinh câu lệnh SQL DDL tạo bảng ngoài (External Table) trên Amazon Athena
-/// khớp hoàn toàn **13 cột** của `ColdParquetArchiver` (`ZSTD` + phân vùng `year, month, day`).
-///
-/// Gợi ý từng bước:
-/// 1. Làm sạch `clean_bucket = s3_bucket.trim_matches('/')` và `clean_prefix = prefix.trim_matches('/')`.
-/// 2. Tạo `location`: nếu `clean_prefix.is_empty()` là `format!("s3://{clean_bucket}/")`,
-///    ngược lại là `format!("s3://{clean_bucket}/{clean_prefix}/")`.
-/// 3. Dùng `format!` sinh đúng mẫu DDL chuẩn Amazon Athena (Parquet + Zstd):
-///    ```rust,ignore
-///    format!(
-///        "CREATE EXTERNAL TABLE IF NOT EXISTS {database}.{table} (\n\
-///         \tevent_id STRING,\n\
-///         \ttimestamp STRING,\n\
-///         \thost STRING,\n\
-///         \tverdict STRING,\n\
-///         \tpriority STRING,\n\
-///         \tconfidence_score DOUBLE,\n\
-///         \tmitre_technique STRING,\n\
-///         \tsummary STRING,\n\
-///         \ttier_resolved STRING,\n\
-///         \tpii_masked BOOLEAN,\n\
-///         \tlatency_ms DOUBLE,\n\
-///         \tanalyst_override STRING,\n\
-///         \tanalyst_note STRING\n\
-///         )\n\
-///         PARTITIONED BY (year STRING, month STRING, day STRING)\n\
-///         STORED AS PARQUET\n\
-///         LOCATION '{location}'\n\
-///         TBLPROPERTIES ('parquet.compression'='ZSTD');"
-///    )
-///    ```
+/// DDL bảng ngoài Amazon Athena khớp 13 cột của `ColdParquetArchiver` (Parquet + Zstd, phân vùng `year, month, day`).
 pub fn generate_athena_ddl(database: &str, table: &str, s3_bucket: &str, prefix: &str) -> String {
     let clean_bucket = s3_bucket.trim_matches('/');
     let clean_prefix = prefix.trim_matches('/');

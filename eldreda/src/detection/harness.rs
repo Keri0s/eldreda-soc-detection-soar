@@ -77,14 +77,7 @@ impl InputSanitizer {
         format!("<{tag_name}>\n{safe}\n</{tag_name}>")
     }
 
-    /// **TODO #1 của bạn:** Quét tìm dấu hiệu Indirect Prompt Injection trong chuỗi log ngoại lai.
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Tạo `let mut detected = Vec::new();`
-    /// 2. Lặp: `for re in INJECTION_PATTERNS.iter() { ... }`
-    /// 3. Kiểm tra khớp: `if let Some(m) = re.find(text)`
-    /// 4. Đẩy vào vector: `detected.push(format!("Prompt Injection Pattern: '{}'", m.as_str()));`
-    /// 5. Trả về `detected` (không dấu `;` ở cuối!)
+    /// Các mẫu Indirect Prompt Injection (`INJECTION_PATTERNS`) tìm thấy trong chuỗi log ngoại lai.
     pub fn scan_for_prompt_injection(text: &str) -> Vec<String> {
         let mut detected = Vec::new();
         for re in INJECTION_PATTERNS.iter() {
@@ -100,16 +93,8 @@ impl InputSanitizer {
 pub struct PIIMasker;
 
 impl PIIMasker {
-    /// **TODO #2 của bạn:** Che PII theo kỹ thuật **Zero-Allocation (`Cow<'a, str>`)**.
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Đếm tổng số lần khớp trước:
-    ///    `let total_matches: usize = PII_RULES.iter().map(|(re, _)| re.find_iter(text).count()).sum();`
-    /// 2. Nếu `total_matches == 0` -> trả ngay `(Cow::Borrowed(text), 0)` (0 byte cấp phát Heap!).
-    /// 3. Ngược lại: tạo `let mut masked = text.to_string();`
-    ///    Lặp `for (re, replacement) in PII_RULES.iter()`:
-    ///    `masked = re.replace_all(&masked, *replacement).into_owned();`
-    /// 4. Trả về `(Cow::Owned(masked), total_matches)`
+    /// Che PII theo `PII_RULES`; trả chuỗi đã che và số lần khớp.
+    /// Không có gì để che thì trả `Cow::Borrowed` (không cấp phát bộ nhớ).
     pub fn mask<'a>(text: &'a str) -> (Cow<'a, str>, usize) {
         let total_matches: usize = PII_RULES
             .iter()

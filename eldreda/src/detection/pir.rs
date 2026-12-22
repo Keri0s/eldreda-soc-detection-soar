@@ -57,26 +57,10 @@ pub struct PirEvaluation {
 }
 
 impl CompiledPirRule {
-    /// **TODO #1 của bạn:** Kiểm tra sự kiện tại `host` cùng danh sách `mitre_techniques`
-    /// có khớp với luật PIR này hay không.
+    /// Sự kiện tại `host` với các kỹ thuật `mitre_techniques` có khớp PIR này không.
     ///
-    /// Gợi ý từng bước:
-    /// 1. Nếu `!self.enabled` ➔ trả về `false`.
-    /// 2. Kiểm tra điều kiện Host (`host_ok`):
-    ///    - Nếu `self.target_hosts_lower.is_empty()` thì `true` (áp dụng mọi host).
-    ///    - Ngược lại: chuyển `let host_lower = host.to_lowercase();` và kiểm tra
-    ///      `self.target_hosts_lower.iter().any(|h| h == &host_lower)`.
-    /// 3. Kiểm tra điều kiện TTP (`ttp_ok`):
-    ///    - Nếu `self.target_ttps_upper.is_empty()` thì `true` (áp dụng mọi TTP).
-    ///    - Ngược lại: kiểm tra xem có kỹ thuật nào trong `mitre_techniques` (chuyển `.to_uppercase()`)
-    ///      chứa hoặc khớp bằng 1 phần tử trong `self.target_ttps_upper`:
-    ///      ```rust,ignore
-    ///      mitre_techniques.iter().any(|t| {
-    ///          let t_up = t.to_uppercase();
-    ///          self.target_ttps_upper.iter().any(|target| t_up.contains(target))
-    ///      })
-    ///      ```
-    /// 4. Trả về `host_ok && ttp_ok`.
+    /// Danh sách host hoặc TTP rỗng nghĩa là áp dụng cho mọi host / TTP. Host so khớp bằng nhau không phân biệt hoa thường;
+    /// TTP khớp theo chuỗi con, nên `T1685` bao gồm cả `T1685.xxx`. PIR bị tắt không bao giờ khớp.
     pub fn matches(&self, host: &str, mitre_techniques: &[&str]) -> bool {
         if !self.enabled {
             return false;
@@ -163,24 +147,10 @@ impl CompiledPirConfig {
         })
     }
 
-    /// **TODO #2 của bạn:** Đánh giá toàn bộ luật PIRs lên một sự kiện để tính mức ưu tiên hiệu lực
-    /// (`effective_priority`) và tổng điểm rủi ro (`total_risk_score`).
+    /// Áp toàn bộ PIR lên một sự kiện: ưu tiên hiệu lực là mức cao nhất giữa `base_priority` và
+    /// `floor_priority` của các PIR khớp; điểm rủi ro là tổng `risk_weight`.
     ///
-    /// Nguyên tắc bất biến: PIRs chỉ được **NÂNG** ưu tiên (ví dụ `P2Normal` -> `P0Critical`),
-    /// tuyệt đối **KHÔNG BAO GIỜ HẠ CẤP** một cảnh báo vốn đã là `P0Critical` xuống `P1High`/`P2Normal`!
-    /// *(Nhớ rằng `Priority::P0Critical as u8 == 0`, `P1High == 1`, `P2Normal == 2`)*
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Khởi tạo:
-    ///    - `let mut effective_priority = base_priority;`
-    ///    - `let mut matched_pirs = Vec::new();`
-    ///    - `let mut total_risk_score: u32 = 0;`
-    /// 2. Lặp `for rule in &self.rules`:
-    ///    - Nếu `rule.matches(host, mitre_techniques)`:
-    ///      - Nếu `(rule.floor_priority as u8) < (effective_priority as u8)` thì `effective_priority = rule.floor_priority;`
-    ///      - `total_risk_score += rule.risk_weight;`
-    ///      - Đẩy `PirMatch { pir_id: rule.pir_id.clone(), name: rule.name.clone(), floor_priority: rule.floor_priority, risk_weight: rule.risk_weight }` vào `matched_pirs`.
-    /// 3. Trả về `PirEvaluation { base_priority, effective_priority, total_risk_score, matched_pirs }`.
+    /// PIR chỉ được **nâng** ưu tiên, không bao giờ hạ một cảnh báo đã là `P0Critical`.
     pub fn evaluate(
         &self,
         base_priority: Priority,

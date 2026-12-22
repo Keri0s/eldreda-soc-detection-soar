@@ -60,22 +60,12 @@ impl TwoTierTriageEngine {
         signals
     }
 
-    /// **TODO #3 của bạn:** Bộ lọc tất định Tier 0 (`0 GPU`, `< 0.2ms`) theo kiến trúc Neuro-Symbolic.
-    ///
-    /// Năm luật thép bắt buộc (viết đúng thứ tự ưu tiên từ trên xuống!):
-    /// 1. Nếu `!Self::scan_event_prompt_injection(event).is_empty()` ➔ `return None;`
-    ///    (Tuyệt đối KHÔNG bao giờ đóng nhanh gói tin có dấu hiệu Prompt Injection — đẩy thẳng lên Tier 1!).
-    /// 2. Nếu có `Some(inc) = incident` (Correlator đã xác nhận chuỗi `T1190 + T1059.001` trên cùng host):
-    ///    Trả ngay `Some(TriageVerdict { event_id: event.event_id.clone(), verdict: TriageVerdictStatus::TruePositive, priority: TriagePriority::Critical, confidence_score: 0.99, mitre_technique: inc.attack_chain.join(" -> "), summary: format!("Tier 0 Correlator: Xác nhận chuỗi xâm nhập trên host {}", inc.host), key_evidence: vec![format!("Network Event: {}", inc.network_event_id), format!("Endpoint Event: {}", inc.endpoint_event_id)], recommended_action: "Cô lập host ngay lập tức (SANS PICERL Containment) và thu giữ bằng chứng RAM/Process.".to_string(), tier_resolved: "tier0_correlator".to_string(), pii_masked: false, latency_ms: 0.0 })`.
-    /// 3. Nếu `!sigma_matches.is_empty()` ➔ `return None;` (Có nghi ngờ khớp luật Sigma thì đẩy lên Tier 1 RAG + SLM phân tích sâu).
-    /// 4. Nếu là `TelemetryPayload::SuricataNetwork(alert)`:
-    ///    - Trường hợp 4a (Máy quét nội bộ hợp lệ bị chặn 403/404):
-    ///      `if policy.is_authorized_scanner(&alert.src_ip, alert.http_user_agent.as_deref()) && matches!(alert.http_status, Some(403) | Some(404))`
-    ///      ➔ trả `Some(TriageVerdict)` với `verdict: FalsePositive`, `priority: Low`, `confidence_score: 0.99`, `mitre_technique: "T1046"`, `tier_resolved: "tier0_fast"`.
-    ///    - Trường hợp 4b (Dò quét 404 mức độ thấp/trung bình):
-    ///      `if alert.http_status == Some(404) && matches!(event.severity, Severity::Low | Severity::Info | Severity::Medium)`
-    ///      ➔ trả `Some(TriageVerdict)` với `verdict: BenignProbe`, `priority: Low`, `confidence_score: 0.92`, `mitre_technique: "T1083"`, `tier_resolved: "tier0_fast"`.
-    /// 5. Ngược lại trả `None`.
+    /// Bộ lọc tất định Tier 0 (không dùng GPU), xét theo đúng thứ tự:
+    /// 1. Có dấu hiệu prompt injection ➔ `None` (không bao giờ đóng nhanh, luôn đẩy lên Tier 1).
+    /// 2. Correlator đã xác nhận chuỗi `T1190 + T1059.001` trên host ➔ `TRUE_POSITIVE` / `Critical`.
+    /// 3. Có Sigma match ➔ `None` (để Tier 1 phân tích sâu).
+    /// 4. Suricata: máy quét được cấp phép bị chặn 403/404 ➔ `FALSE_POSITIVE`; dò quét 404 mức thấp/trung bình ➔ `BENIGN_PROBE`.
+    /// 5. Còn lại ➔ `None`.
     pub fn tier0_fast_filter(
         &self,
         event: &NormalizedSecurityEvent,

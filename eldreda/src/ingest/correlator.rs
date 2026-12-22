@@ -74,32 +74,9 @@ impl CrossSourceCorrelator {
         }
     }
 
-    /// **TODO #2 của bạn:** Nạp tín hiệu Sigma vào cửa sổ Host hiện tại và ghép chuỗi Kill Chain (`T1190` + `T1059.001`).
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Nếu `sigma_matches.is_empty()` ➔ `return None;` (không có khớp luật Sigma nào thì không cần lưu).
-    /// 2. Lấy danh sách tín hiệu của Host (chuẩn hóa chữ thường):
-    ///    `let mut signals = self.host_windows.entry(host.to_lowercase()).or_default();`
-    /// 3. Dọn dẹp tín hiệu cũ quá `self.window_secs` để tránh rò rỉ RAM và ghép nhầm sự cố cũ:
-    ///    `signals.retain(|s| (timestamp - s.timestamp).num_seconds().abs() <= self.window_secs);`
-    /// 4. Đẩy từng `m` trong `sigma_matches` thành `HostSignal` vào `signals`:
-    ///    ```rust,ignore
-    ///    for m in sigma_matches {
-    ///        signals.push(HostSignal {
-    ///            event_id: event_id.to_string(),
-    ///            timestamp,
-    ///            matched_source: m.matched_source.clone(),
-    ///            mitre_technique: m.mitre_technique.clone(),
-    ///            rule_title: m.title.clone(),
-    ///        });
-    ///    }
-    ///    ```
-    /// 5. Tìm xem trên Host này có ĐỒNG THỜI:
-    ///    - `net_hit`: `signals.iter().find(|s| s.matched_source == "suricata" && s.mitre_technique == "T1190")`
-    ///    - `endp_hit`: `signals.iter().find(|s| s.matched_source == "sysmon_process" && s.mitre_technique == "T1059.001")`
-    /// 6. Nếu `let (Some(net), Some(endp)) = (net_hit, endp_hit)`:
-    ///    Trả về `Some(CorrelatedIncident { host: host.to_string(), verdict: "CONFIRMED_COMPROMISE".to_string(), priority: Priority::P0Critical, network_event_id: net.event_id.clone(), endpoint_event_id: endp.event_id.clone(), attack_chain: vec![net.mitre_technique.clone(), endp.mitre_technique.clone()], detected_at: timestamp })`
-    ///    Ngược lại trả về `None`.
+    /// Nạp các Sigma match vào cửa sổ của host và ghép chuỗi kill chain: có cả Suricata `T1190` và
+    /// Sysmon `T1059.001` trên cùng host trong `window_secs` thì trả `CONFIRMED_COMPROMISE` (P0).
+    /// Sự kiện không có Sigma match không được lưu.
     pub fn ingest_and_correlate(
         &self,
         host: &str,

@@ -34,13 +34,8 @@ pub struct FieldMatcher {
 }
 
 impl FieldMatcher {
-    /// **TODO #3A của bạn:** So khớp giá trị thực tế của log với `MatchMode` đã biên dịch từ YAML.
-    ///
-    /// Gợi ý từng bước:
-    /// Dùng `match &self.mode`:
-    /// - `MatchMode::Exact(expected) => expected.iter().any(|e| value.eq_ignore_ascii_case(e))`
-    /// - `MatchMode::Contains(patterns) => { let lower = value.to_lowercase(); patterns.iter().any(|p| lower.contains(p)) }`
-    /// - `MatchMode::Regex(re_set) => re_set.is_match(value)`
+    /// So một giá trị log với `MatchMode` đã biên dịch: `Exact` không phân biệt hoa thường,
+    /// `Contains` theo chuỗi con chữ thường, `Regex` theo `RegexSet`.
     pub fn matches(&self, value: &str) -> bool {
         match &self.mode {
             MatchMode::Exact(expected) => expected.iter().any(|e| value.eq_ignore_ascii_case(e)),
@@ -615,16 +610,8 @@ impl MultiSourceSigmaEngine {
         self.rules.len()
     }
 
-    /// **TODO #3B của bạn:** Đánh giá 1 sự kiện OCSF qua toàn bộ kho luật Sigma YAML đã nạp & Policy Tier 0.
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Trích xuất `(product, service_or_cat, fields)` bằng `extract_event_fields(event);`
-    /// 2. Kiểm tra ngoại lệ Authorized Scanner trên `PolicyStore` đối với sự kiện `SuricataNetwork`.
-    /// 3. Tạo `let mut matches = Vec::new();` rồi duyệt `for rule in &self.rules`:
-    ///    - Nếu `!rule.matches_logsource(product, service_or_cat)` ➔ `continue;`
-    ///    - Nếu `is_policy_scanner && !rule.is_prompt_injection` ➔ `continue;` (Prompt Injection KHÔNG bao giờ được miễn trừ!)
-    ///    - Nếu `rule.matches_fields(&fields)`: đẩy `SigmaMatch { rule_id: rule.id.clone(), title: rule.title.clone(), mitre_technique: rule.mitre_technique.clone(), severity: rule.level.clone(), matched_source: rule.matched_source_label() }` vào `matches`.
-    /// 4. Trả về `matches`.
+    /// Đánh giá một sự kiện qua mọi luật Sigma đã nạp. Sự kiện Suricata từ máy quét được cấp phép
+    /// được miễn trừ mọi luật, trừ luật prompt injection.
     pub fn evaluate(
         &self,
         event: &NormalizedSecurityEvent,

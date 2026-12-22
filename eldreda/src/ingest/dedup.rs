@@ -114,28 +114,11 @@ impl Deduplicator {
         }
     }
 
-    /// **TODO #1 của bạn:** Kiểm tra sự kiện đã xuất hiện trong `window_secs` chưa; nếu chưa thì ghi nhận mới.
+    /// Trả `true` nếu một sự kiện cùng fingerprint đã xuất hiện trong `window_secs` (sự kiện bị bỏ);
+    /// ngược lại ghi nhận sự kiện và trả `false`.
     ///
-    /// **Cảnh báo kỹ thuật cực quan trọng về `DashMap`:**
-    /// KHÔNG BAO GIỜ gọi `self.seen.insert(...)` trong khi biến `Ref` từ `self.seen.get(&key)` còn đang sống!
-    /// (Nếu cùng luồng vừa giữ khóa đọc `get`, vừa xin khóa ghi `insert` vào đúng shard đó -> **Self-Deadlock treo cứng**!)
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Tăng bộ đếm nhận: `self.total_received.fetch_add(1, Ordering::Relaxed);`
-    /// 2. Lấy `let key = Self::fingerprint(event);` và `let now = event.timestamp;`
-    /// 3. Bọc `self.seen.get(&key)` trong một cặp ngoặc `{ ... }` riêng để giải phóng khóa đọc ngay sau khi tính xong `is_dup`:
-    ///    ```rust,ignore
-    ///    let is_dup = {
-    ///        if let Some(last_seen) = self.seen.get(&key) {
-    ///            let elapsed = (now - *last_seen).num_seconds();
-    ///            elapsed >= 0 && elapsed < self.window_secs
-    ///        } else {
-    ///            false
-    ///        }
-    ///    };
-    ///    ```
-    /// 4. Nếu `is_dup`: tăng `self.total_deduplicated.fetch_add(1, Ordering::Relaxed);` rồi `return true;`.
-    ///    Ngược lại: `self.seen.insert(key, now);` rồi trả về `false`.
+    /// Lưu ý `DashMap`: không gọi `insert` khi `Ref` từ `get` trên cùng shard còn sống (tự deadlock),
+    /// nên phần `get` được bọc trong một khối riêng.
     pub fn check_and_record(&self, event: &NormalizedSecurityEvent) -> bool {
         self.total_received.fetch_add(1, Ordering::Relaxed);
         let key = self.hasher.hash_one(Self::fingerprint(event));

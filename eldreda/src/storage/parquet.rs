@@ -181,35 +181,8 @@ impl ColdParquetArchiver {
             .map_err(|e| format!("Lỗi dựng Arrow RecordBatch: {e}"))
     }
 
-    /// **TODO #2 của bạn:** Nén dữ liệu kiểm toán thành file Cold Apache Parquet chuẩn Zstd.
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Nếu `records.is_empty()` ➔ `return Err("Không có bản ghi nào để nén Parquet".to_string());`
-    /// 2. Chuyển sang Arrow Batch: `let batch = Self::build_record_batch(records)?;`
-    /// 3. Tạo cấu hình nén Zstd:
-    ///    ```rust,ignore
-    ///    let props = WriterProperties::builder()
-    ///        .set_compression(Compression::ZSTD(ZstdLevel::default()))
-    ///        .build();
-    ///    ```
-    /// 4. Tạo thư mục cha nếu cần, mở `File::create(path)`, ghi bằng `ArrowWriter`:
-    ///    ```rust,ignore
-    ///    let path_ref = output_path.as_ref();
-    ///    if let Some(parent) = path_ref.parent() {
-    ///        if !parent.as_os_str().is_empty() {
-    ///            std::fs::create_dir_all(parent).map_err(|e| format!("Lỗi tạo thư mục Parquet: {e}"))?;
-    ///        }
-    ///    }
-    ///    let file = File::create(path_ref).map_err(|e| format!("Không tạo được file Parquet: {e}"))?;
-    ///    let mut writer = ArrowWriter::try_new(file, batch.schema(), Some(props))
-    ///        .map_err(|e| format!("Lỗi khởi tạo ArrowWriter: {e}"))?;
-    ///    writer.write(&batch).map_err(|e| format!("Lỗi ghi RecordBatch: {e}"))?;
-    ///    writer.close().map_err(|e| format!("Lỗi đóng & ghi Footer Parquet: {e}"))?;
-    ///    ```
-    /// 5. Tính `raw_json_bytes = serde_json::to_vec(records).map(|b| b.len()).unwrap_or(0);`,
-    ///    đọc `parquet_bytes = std::fs::metadata(path_ref).map(|m| m.len() as usize).unwrap_or(1);`,
-    ///    tính `compression_ratio = ((raw_json_bytes as f64 / parquet_bytes.max(1) as f64) * 100.0).round() / 100.0;`,
-    ///    và trả về `Ok(ArchiveStats { rows_archived: records.len(), raw_json_bytes, parquet_bytes, compression_ratio, output_path: path_ref.display().to_string() })`.
+    /// Ghi các bản ghi audit thành một file Parquet nén Zstd và trả thống kê dung lượng (JSON thô so với Parquet).
+    /// Trả lỗi nếu không có bản ghi nào.
     pub fn archive_to_parquet(
         records: &[AuditRecord],
         output_path: impl AsRef<Path>,

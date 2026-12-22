@@ -35,37 +35,7 @@ impl EldredaMetrics {
         self.tier1_resolved_total.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// **TODO #3 của bạn:** Kết xuất toàn bộ chỉ số theo định dạng chuẩn Prometheus Text Exposition (`0.0.4`).
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Đọc 4 bộ đếm từ `self` bằng `.load(Ordering::Relaxed)`:
-    ///    `sigma`, `correlated`, `tier0`, `tier1`.
-    /// 2. Dùng `format!(...)` tạo văn bản theo mẫu chuẩn Prometheus (mỗi metric có `# HELP`, `# TYPE`, và dòng giá trị):
-    ///    ```rust,ignore
-    ///    format!(
-    ///        "# HELP eldreda_alerts_ingested_total Total security events ingested\n\
-    ///         # TYPE eldreda_alerts_ingested_total counter\n\
-    ///         eldreda_alerts_ingested_total {ingested}\n\
-    ///         # HELP eldreda_alerts_deduplicated_total Duplicate events dropped by DashMap\n\
-    ///         # TYPE eldreda_alerts_deduplicated_total counter\n\
-    ///         eldreda_alerts_deduplicated_total {deduplicated}\n\
-    ///         # HELP eldreda_sigma_matches_total Multi-source Sigma rule hits\n\
-    ///         # TYPE eldreda_sigma_matches_total counter\n\
-    ///         eldreda_sigma_matches_total {sigma}\n\
-    ///         # HELP eldreda_correlated_incidents_total Cross-source P0 compromise incidents\n\
-    ///         # TYPE eldreda_correlated_incidents_total counter\n\
-    ///         eldreda_correlated_incidents_total {correlated}\n\
-    ///         # HELP eldreda_tier0_resolved_total Alerts resolved deterministically at Tier 0\n\
-    ///         # TYPE eldreda_tier0_resolved_total counter\n\
-    ///         eldreda_tier0_resolved_total {tier0}\n\
-    ///         # HELP eldreda_tier1_resolved_total Alerts analyzed by Tier 1 SLM\n\
-    ///         # TYPE eldreda_tier1_resolved_total counter\n\
-    ///         eldreda_tier1_resolved_total {tier1}\n\
-    ///         # HELP eldreda_queue_pending Alerts currently waiting in PriorityAlertQueue\n\
-    ///         # TYPE eldreda_queue_pending gauge\n\
-    ///         eldreda_queue_pending {queue_pending}\n"
-    ///    )
-    ///    ```
+    /// Kết xuất các bộ đếm theo Prometheus text exposition format `0.0.4`.
     pub fn render_prometheus(
         &self,
         ingested: u64,

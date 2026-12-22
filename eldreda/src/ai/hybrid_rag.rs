@@ -118,25 +118,8 @@ pub fn tokenize(text: &str) -> Vec<String> {
     out
 }
 
-/// **TODO #1 của bạn:** Tính độ tương đồng Cosine (Cosine Similarity) giữa 2 vector nhúng `a` và `b`.
-///
-/// Công thức: $\text{cos}(a, b) = \frac{\sum a_i b_i}{\sqrt{\sum a_i^2} \cdot \sqrt{\sum b_i^2}}$
-///
-/// Gợi ý từng bước:
-/// 1. Kiểm tra an toàn: `if a.len() != b.len() || a.is_empty() { return 0.0; }`
-/// 2. Tính `dot`, `norm_a`, `norm_b` bằng `zip`:
-///    ```rust,ignore
-///    let mut dot = 0.0_f32;
-///    let mut norm_a = 0.0_f32;
-///    let mut norm_b = 0.0_f32;
-///    for (x, y) in a.iter().zip(b.iter()) {
-///        dot += x * y;
-///        norm_a += x * x;
-///        norm_b += y * y;
-///    }
-///    ```
-/// 3. Lấy căn bậc hai: `let denom = norm_a.sqrt() * norm_b.sqrt();`
-/// 4. Nếu `denom == 0.0` trả `0.0`, ngược lại trả `dot / denom`.
+/// Độ tương đồng Cosine giữa 2 vector nhúng: $\frac{a \cdot b}{\|a\| \|b\|}$.
+/// Trả `0.0` khi hai vector khác độ dài, rỗng, hoặc có một vector bằng 0.
 pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
@@ -156,24 +139,8 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     dot / denom
 }
 
-/// **TODO #2 của bạn:** Gộp bảng xếp hạng Vector & BM25 bằng thuật toán Reciprocal Rank Fusion (RRF).
-///
-/// Công thức mỗi danh sách (hạng `rank` bắt đầu từ **1**): $\text{score}(d) += \frac{1.0}{k + \text{rank}}$
-///
-/// Gợi ý từng bước:
-/// 1. Tạo `let mut scores: HashMap<String, f64> = HashMap::new();`
-/// 2. Duyệt danh sách Vector (`enumerate()`):
-///    ```rust,ignore
-///    for (idx, doc_id) in vec_ranked.iter().enumerate() {
-///        let rank = (idx + 1) as f64;
-///        *scores.entry(doc_id.clone()).or_insert(0.0) += 1.0 / (rrf_k + rank);
-///    }
-///    ```
-/// 3. Duyệt danh sách BM25 tương tự để cộng dồn điểm vào `scores`!
-/// 4. Chuyển `let mut ranked: Vec<(String, f64)> = scores.into_iter().collect();`
-///    và sắp xếp giảm dần theo điểm:
-///    `ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));`
-///    rồi trả về `ranked`.
+/// Gộp bảng xếp hạng vector và BM25 bằng Reciprocal Rank Fusion: ở mỗi danh sách, tài liệu được
+/// cộng `1 / (rrf_k + rank)` (rank bắt đầu từ 1). Kết quả giảm dần theo điểm, hòa điểm thì theo `doc_id`.
 pub fn reciprocal_rank_fusion(
     vec_ranked: &[String],
     bm25_ranked: &[String],

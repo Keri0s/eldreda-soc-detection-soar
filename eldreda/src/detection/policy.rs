@@ -28,20 +28,9 @@ pub struct CompiledTier0Policy {
 }
 
 impl CompiledTier0Policy {
-    /// **TODO #1 của bạn:** Biên dịch & kiểm định an toàn chính sách YAML (Detection-as-Code Guardrail).
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Tạo `let mut authorized_scanners = Vec::new();`
-    /// 2. Lặp `for cidr_str in &raw.authorized_scanner_cidrs`:
-    ///    - Parse CIDR: `let net: IpNet = cidr_str.parse().map_err(|e| format!("CIDR không hợp lệ '{cidr_str}': {e}"))?;`
-    ///    - Chặn wildcard nguy hiểm (`0.0.0.0/0` hoặc `::/0`):
-    ///      `if net.prefix_len() == 0 { return Err(format!("TỪ CHỐI CIDR wildcard quá rộng: '{cidr_str}'")); }`
-    ///    - Đẩy vào danh sách: `authorized_scanners.push(net);`
-    /// 3. Kiểm tra `if raw.max_failed_logons_threshold == 0 { return Err("max_failed_logons_threshold phải > 0".to_string()); }`
-    /// 4. Chuẩn hóa chữ thường 2 danh sách:
-    ///    `let scanner_user_agents_lower = raw.authorized_scanner_user_agents.into_iter().map(|s| s.to_lowercase()).collect();`
-    ///    `let crown_jewel_hosts_lower = raw.crown_jewel_hosts.into_iter().map(|s| s.to_lowercase()).collect();`
-    /// 5. Trả về `Ok(Self { version: raw.version, policy_name: raw.policy_name, authorized_scanners, scanner_user_agents_lower, crown_jewel_hosts_lower, max_failed_logons_threshold: raw.max_failed_logons_threshold })`
+    /// Biên dịch và kiểm định policy YAML trước khi dùng (Detection-as-Code guardrail):
+    /// từ chối CIDR không hợp lệ hoặc wildcard `/0`, từ chối `max_failed_logons_threshold == 0`,
+    /// và chuẩn hóa User-Agent máy quét cùng tên crown jewel về chữ thường.
     pub fn compile_and_validate(raw: RawTier0Policy) -> Result<Self, String> {
         let mut authorized_scanners = Vec::new();
         for cidr_str in &raw.authorized_scanner_cidrs {
@@ -76,14 +65,8 @@ impl CompiledTier0Policy {
         })
     }
 
-    /// **TODO #2 của bạn:** Xác thực máy quét nội bộ hợp lệ (chống giả mạo User-Agent từ bên ngoài).
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Parse IP nguồn: `let Ok(ip) = src_ip.parse::<IpAddr>() else { return false; };`
-    /// 2. Kiểm tra IP có nằm trong bất kỳ dải CIDR nào không:
-    ///    `let ip_allowed = self.authorized_scanners.iter().any(|net| net.contains(&ip));`
-    /// 3. Kiểm tra User-Agent (nếu `None` trả `false`, nếu `Some(ua)` thì chuyển `.to_lowercase()` rồi check `.contains(allowed)`).
-    /// 4. Trả về `ip_allowed && ua_allowed` (bắt buộc khớp ĐỒNG THỜI cả hai!)
+    /// Máy quét nội bộ hợp lệ khi **cả** IP nguồn nằm trong `authorized_scanners` **và** User-Agent
+    /// chứa một chuỗi được cấp phép (chống giả mạo User-Agent từ bên ngoài).
     pub fn is_authorized_scanner(&self, src_ip: &str, user_agent: Option<&str>) -> bool {
         let Ok(ip) = src_ip.parse::<IpAddr>() else {
             return false;

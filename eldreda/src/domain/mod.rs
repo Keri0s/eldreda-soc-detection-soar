@@ -43,13 +43,8 @@ pub struct SysmonProcessCreate {
 }
 
 impl SysmonProcessCreate {
-    /// Kiểm tra dấu hiệu WebShell: Tiến trình Web Server sinh shell bất thường (VD: `w3wp.exe -> powershell.exe`).
-    ///
-    /// **Bài tập Rust đầu tay của bạn trong VS Code:**
-    /// Hãy thay dòng `todo!(...)` bằng logic kiểm tra:
-    /// 1. Tạo `let parent = self.parent_image.to_lowercase();` và `let child = self.image.to_lowercase();`
-    /// 2. Kiểm tra `parent` có chứa `"w3wp.exe"` hoặc `"nginx"` (`.contains(...)`)
-    /// 3. VÀ `child` có chứa `"powershell.exe"` hoặc `"cmd.exe"`
+    /// Dấu hiệu WebShell: tiến trình web server (`w3wp.exe`, `nginx`) sinh shell
+    /// (`powershell.exe`, `cmd.exe`), không phân biệt hoa thường.
     pub fn is_suspicious_webserver_spawn(&self) -> bool {
         let parent = self.parent_image.to_lowercase();
         let child = self.image.to_lowercase();
