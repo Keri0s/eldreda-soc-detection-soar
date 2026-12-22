@@ -2,9 +2,9 @@
 set -e
 
 # Token vai trò sensor để bridge custom-eldreda gọi POST /api/v1/ingest (compose truyền từ .env).
-: "${ELDREDA_INGEST_TOKEN:?ELDREDA_INGEST_TOKEN must be set (see .env.example)}"
-case "$ELDREDA_INGEST_TOKEN" in
-    *[!A-Za-z0-9_-]*) echo "ELDREDA_INGEST_TOKEN may only contain [A-Za-z0-9_-]" >&2; exit 1 ;;
+: "${ELDREDA_TOKEN_WAZUH:?ELDREDA_TOKEN_WAZUH must be set (see .env.example)}"
+case "$ELDREDA_TOKEN_WAZUH" in
+    *[!A-Za-z0-9_-]*) echo "ELDREDA_TOKEN_WAZUH may only contain [A-Za-z0-9_-]" >&2; exit 1 ;;
 esac
 
 install_configs() {
@@ -33,7 +33,7 @@ install_configs() {
   <integration>
     <name>custom-eldreda</name>
     <hook_url>http://172.29.0.40:8002/api/v1/ingest</hook_url>
-    <api_key>__ELDREDA_INGEST_TOKEN__</api_key>
+    <api_key>__ELDREDA_TOKEN_WAZUH__</api_key>
     <level>7</level>
     <alert_format>json</alert_format>
   </integration>
@@ -44,9 +44,9 @@ EOF
     # Chỉ sửa trong khối integration custom-eldreda; idempotent khi container khởi động lại.
     local block='/<name>custom-eldreda<\/name>/,/<\/integration>/'
     if ! sed -n "${block}p" /var/ossec/etc/ossec.conf | grep -q "<api_key>"; then
-        sed -i "${block} s#\(<hook_url>[^<]*</hook_url>\)#\1\n    <api_key>__ELDREDA_INGEST_TOKEN__</api_key>#" /var/ossec/etc/ossec.conf
+        sed -i "${block} s#\(<hook_url>[^<]*</hook_url>\)#\1\n    <api_key>__ELDREDA_TOKEN_WAZUH__</api_key>#" /var/ossec/etc/ossec.conf
     fi
-    sed -i "${block} s#<api_key>[^<]*</api_key>#<api_key>${ELDREDA_INGEST_TOKEN}</api_key>#" /var/ossec/etc/ossec.conf
+    sed -i "${block} s#<api_key>[^<]*</api_key>#<api_key>${ELDREDA_TOKEN_WAZUH}</api_key>#" /var/ossec/etc/ossec.conf
 }
 
 wait_for_daemons() {

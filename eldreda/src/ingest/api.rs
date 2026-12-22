@@ -7,16 +7,16 @@ use crate::detection::pir::PirStore;
 use crate::detection::policy::PolicyStore;
 use crate::detection::sigma::MultiSourceSigmaEngine;
 use crate::detection::sigma::SigmaMatch;
-use crate::detection::soar::{RollbackVerification, SoarBlocklist};
+use crate::detection::soar::{RollbackError, SoarBlocklist};
 use crate::domain::{NormalizedSecurityEvent, Severity, TelemetryPayload};
-use crate::ingest::auth::{require_admin_token, require_ingest_token, ApiAuth};
+use crate::ingest::auth::{require_admin_token, require_sensor_token, ApiAuth, SensorRole};
 use crate::ingest::correlator::{CorrelatedIncident, CrossSourceCorrelator};
 use crate::ingest::dedup::Deduplicator;
 use crate::ingest::queue::{Priority, PriorityAlertQueue};
 use crate::storage::metrics::EldredaMetrics;
-use crate::storage::sqlite::SqliteAuditStore;
+use crate::storage::sqlite::{is_valid_override_label, SqliteAuditStore};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
@@ -73,6 +73,9 @@ fn content_type_is(headers: &HeaderMap, allowed: &[&str]) -> bool {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct IngestResponse {
+    /// Sensor đã gửi batch này (xác định theo token).
+    #[serde(default)]
+    pub sensor: String,
     pub received: usize,
     pub enqueued: usize,
     pub deduplicated: usize,
@@ -104,13 +107,19 @@ pub struct StatsResponse {
     pub queue_dropped: u64,
 }
 
-/// **TODO #3 của bạn:** Giải nén Gzip (nếu Fluent Bit gửi `Content-Encoding: gzip`) và parse JSON thành danh sách sự kiện OCSF.
-///
-/// Gợi ý từng bước:
-/// 1. Kiểm tra header `Content-Encoding` có chứa `"gzip"` (không phân biệt hoa/thường).
-/// 2. Nếu `is_gzip == true`: tạo `let mut decompressed = Vec::new();`, dùng `GzDecoder::new(body).read_to_end(&mut decompressed)`
-///    (lỗi thì trả `Err(format!("Lỗi giải nén Gzip: {e}"))`). Ngược lại giữ nguyên `body`.
-/// 3. Parse thành `serde_json::Value` trước để nhận cả 1 object đơn lẻ lẫn mảng batch `[ {...}, {...} ]`.
+fn payload_kind(payload: &TelemetryPayload) -> &'static str {
+    match payload {
+        TelemetryPayload::SuricataNetwork(_) => "SuricataNetwork",
+        TelemetryPayload::WindowsSysmonProcess(_) => "WindowsSysmonProcess",
+        TelemetryPayload::WindowsSysmonNetwork(_) => "WindowsSysmonNetwork",
+        TelemetryPayload::WindowsSecurity(_) => "WindowsSecurity",
+        TelemetryPayload::CowrieHoneypot(_) => "CowrieHoneypot",
+        TelemetryPayload::WafNginxEvent(_) => "WafNginxEvent",
+        TelemetryPayload::AwsCloudTrail(_) => "AwsCloudTrail",
+    }
+}
+/// Giải nén Gzip (khi `Content-Encoding: gzip`, tối đa `MAX_DECOMPRESSED_BYTES`) và parse body thành sự kiện OCSF:
+/// một object đơn lẻ hoặc một mảng tối đa `MAX_EVENTS_PER_BATCH` sự kiện.
 pub fn decode_ingest_body(
     headers: &HeaderMap,
     body: &[u8],
@@ -173,6 +182,7 @@ fn auto_block_verdict(
     priority: Priority,
     target_ip: &str,
     ttl_secs: i64,
+    sensor: SensorRole,
 ) -> TriageVerdict {
     let titles: Vec<String> = matches.iter().map(|m| m.title.clone()).collect();
     TriageVerdict {
@@ -190,8 +200,9 @@ fn auto_block_verdict(
             .collect::<Vec<_>>()
             .join(","),
         summary: format!(
-            "TSRO AUTO_EXECUTE: deny {target_ip} trong {ttl_secs}s ({})",
-            titles.join("; ")
+            "TSRO AUTO_EXECUTE: deny {target_ip} trong {ttl_secs}s ({}) | sensor={}",
+            titles.join("; "),
+            sensor.name()
         ),
         key_evidence: titles,
         recommended_action:
@@ -281,6 +292,7 @@ async fn reload_policy_handler(
 
 async fn ingest_handler(
     State(state): State<Arc<AppState>>,
+    Extension(sensor): Extension<SensorRole>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<IngestResponse>, ApiError> {
@@ -291,6 +303,18 @@ async fn ingest_handler(
         ));
     }
     let events = decode_ingest_body(&headers, &body)?;
+    // Mỗi sensor chỉ được gửi loại dữ liệu của chính nó; cả batch bị từ chối nếu có 1 sự kiện sai.
+    if let Some(bad) = events.iter().find(|e| !sensor.allows(&e.payload)) {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            format!(
+                "Sensor {} không được gửi payload {} (event_id {})",
+                sensor.name(),
+                payload_kind(&bad.payload),
+                bad.event_id
+            ),
+        ));
+    }
     let mut blocklist_changed = false;
 
     let policy = state.policy_store.current();
@@ -361,10 +385,16 @@ async fn ingest_handler(
         // SOAR Active Containment theo TSRO Bounded Authority (chỉ AUTO_EXECUTE khi Evidence Gate mở khóa)
         if !matches.is_empty() {
             let source_target = match &event.payload {
-                TelemetryPayload::CowrieHoneypot(c) => Some((
+                // Nguồn zero-FP xác định theo danh tính token: chỉ log do chính honeypot gửi lên.
+                TelemetryPayload::CowrieHoneypot(c) if sensor.is_zero_fp_honeypot() => Some((
                     "cowrie_honeypot",
                     c.src_ip.as_str(),
                     "Cowrie Honeypot Intrusion (Zero-FP)",
+                )),
+                TelemetryPayload::CowrieHoneypot(c) => Some((
+                    "cowrie_relayed",
+                    c.src_ip.as_str(),
+                    "Cowrie Honeypot Intrusion (relayed)",
                 )),
                 TelemetryPayload::WafNginxEvent(w) => {
                     Some(("waf_nginx", w.src_ip.as_str(), "WAF SQLi/LFI Attack"))
@@ -373,13 +403,22 @@ async fn ingest_handler(
             };
 
             if let Some((source_tag, target_ip, block_reason)) = source_target {
-                let decision = authority.decide(&EvidenceContext {
+                let mut decision = authority.decide(&EvidenceContext {
                     target_ip,
                     source_tag,
                     sigma_hit_count: matches.len(),
                     has_correlated_incident: incident.is_some(),
                     pir_risk_score: authority_risk_score,
                 });
+                if decision.authority_tier == AuthorityTier::AutoExecute
+                    && !sensor.may_auto_execute()
+                {
+                    decision.authority_tier = AuthorityTier::PrepareHitl;
+                    decision.reason = format!(
+                        "Sự kiện chuyển tiếp qua {} chỉ được đề xuất, không tự động chặn -> PREPARE_HITL",
+                        sensor.name()
+                    );
+                }
                 if decision.authority_tier == AuthorityTier::AutoExecute {
                     let ttl_secs = decision.allowed_ttl_secs.unwrap_or(900);
                     // Đồng hồ của lệnh chặn là đồng hồ server, KHÔNG phải event.timestamp do sensor gửi
@@ -395,8 +434,9 @@ async fn ingest_handler(
                     ) {
                         Ok(true) => {
                             blocklist_changed = true;
-                            let verdict =
-                                auto_block_verdict(&event, &matches, priority, target_ip, ttl_secs);
+                            let verdict = auto_block_verdict(
+                                &event, &matches, priority, target_ip, ttl_secs, sensor,
+                            );
                             if let Err(err) = state.audit_store.record_verdict(&event, &verdict) {
                                 eprintln!("[AUDIT] Không ghi được lệnh chặn {target_ip}: {err}");
                             }
@@ -426,6 +466,7 @@ async fn ingest_handler(
     }
 
     Ok(Json(IngestResponse {
+        sensor: sensor.name().to_string(),
         received,
         enqueued,
         deduplicated,
@@ -439,88 +480,98 @@ async fn hitl_override_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<HitlOverrideRequest>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let now = Utc::now();
-    let wants_rollback = matches!(req.new_verdict.as_str(), "FALSE_POSITIVE" | "BENIGN_PROBE");
-
-    // Rollback chỉ hợp lệ cho đúng lệnh chặn do chính event_id này gây ra.
-    if let (true, Some(ip)) = (wants_rollback, req.rollback_ip.as_deref()) {
-        match state.soar_blocklist.source_event_of(ip, now) {
-            Some(source) if source == req.event_id => {}
-            Some(_) => {
-                return api_error(
-                    StatusCode::CONFLICT,
-                    format!(
-                        "{ip} bị chặn bởi một sự kiện khác, không phải {}",
-                        req.event_id
-                    ),
-                );
-            }
-            None => {
-                return api_error(
-                    StatusCode::NOT_FOUND,
-                    format!("{ip} không có lệnh chặn nào đang hiệu lực"),
-                );
-            }
-        }
-    }
-
-    // Ghi override vào audit; kèm rollback_ip trong ghi chú để lưu vết hành động gỡ chặn.
-    let audit_note = match (wants_rollback, req.rollback_ip.as_deref()) {
-        (true, Some(ip)) => format!("{} | rollback_ip={ip}", req.note),
-        _ => req.note.clone(),
-    };
-    let rows_updated =
-        match state
-            .audit_store
-            .apply_analyst_override(&req.event_id, &req.new_verdict, &audit_note)
-        {
-            Ok(n) => n,
-            Err(err) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({ "status": "error", "error": err })),
-                );
-            }
-        };
-    if rows_updated == 0 {
+    if !is_valid_override_label(&req.new_verdict) {
         return api_error(
-            StatusCode::NOT_FOUND,
-            format!("event_id {} không có trong audit_verdicts", req.event_id),
+            StatusCode::BAD_REQUEST,
+            format!("Nhãn override không hợp lệ: {}", req.new_verdict),
         );
     }
+    let wants_rollback = matches!(req.new_verdict.as_str(), "FALSE_POSITIVE" | "BENIGN_PROBE");
+    let rollback_ip = req.rollback_ip.as_deref().filter(|_| wants_rollback);
 
-    let mut rollback: Option<RollbackVerification> = None;
-    if wants_rollback {
-        if let Some(ref ip) = req.rollback_ip {
-            let reason = format!("HITL Override {}: {}", req.new_verdict, req.note);
-            match state.soar_blocklist.unblock_ip(ip, &reason, Utc::now()) {
-                Ok(verification) => rollback = Some(verification),
-                Err(err) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        Json(serde_json::json!({
-                            "status": "error",
-                            "rows_updated": rows_updated,
-                            "error": err
-                        })),
-                    );
+    let Some(ip) = rollback_ip else {
+        // Không gỡ chặn: chỉ ghi nhãn của Analyst vào audit.
+        return match state.audit_store.apply_analyst_override(
+            &req.event_id,
+            &req.new_verdict,
+            &req.note,
+        ) {
+            Ok(0) => api_error(
+                StatusCode::NOT_FOUND,
+                format!("event_id {} không có trong audit_verdicts", req.event_id),
+            ),
+            Ok(n) => (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "status": "ok",
+                    "event_id": req.event_id,
+                    "new_verdict": req.new_verdict,
+                    "rows_updated": n,
+                    "rollback": null
+                })),
+            ),
+            Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, err),
+        };
+    };
+
+    // Gỡ chặn và ghi audit là một thao tác: SoarBlocklist giữ khóa suốt quá trình, ghi file WAF trước,
+    // chỉ ghi audit khi WAF đã gỡ chặn, và khôi phục lệnh chặn nếu ghi audit thất bại.
+    let reason = format!("HITL Override {}: {}", req.new_verdict, req.note);
+    let audit_note = format!("{} | rollback_ip={ip}", req.note);
+    let result =
+        state
+            .soar_blocklist
+            .rollback_block(ip, &req.event_id, &reason, Utc::now(), || {
+                match state.audit_store.apply_analyst_override(
+                    &req.event_id,
+                    &req.new_verdict,
+                    &audit_note,
+                ) {
+                    Ok(0) => Err(api_error(
+                        StatusCode::NOT_FOUND,
+                        format!(
+                            "event_id {} không có trong audit_verdicts; lệnh chặn được giữ nguyên",
+                            req.event_id
+                        ),
+                    )),
+                    Ok(_) => Ok(()),
+                    Err(err) => Err(api_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("Không ghi được audit, lệnh chặn được giữ nguyên: {err}"),
+                    )),
                 }
-            }
-        }
+            });
+
+    match result {
+        Ok(verification) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "status": "ok",
+                "event_id": req.event_id,
+                "new_verdict": req.new_verdict,
+                "rows_updated": 1,
+                "rollback": verification
+            })),
+        ),
+        Err(RollbackError::InvalidIp(msg)) => api_error(StatusCode::BAD_REQUEST, msg),
+        Err(RollbackError::NotBlocked) => api_error(
+            StatusCode::NOT_FOUND,
+            format!("{ip} không có lệnh chặn nào đang hiệu lực"),
+        ),
+        Err(RollbackError::BlockedByOtherEvent(_)) => api_error(
+            StatusCode::CONFLICT,
+            format!(
+                "{ip} bị chặn bởi một sự kiện khác, không phải {}",
+                req.event_id
+            ),
+        ),
+        Err(RollbackError::WafWrite(msg)) => api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Không gỡ được chặn trên WAF, audit không đổi: {msg}"),
+        ),
+        Err(RollbackError::Commit(api_err)) => api_err,
     }
-
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "status": "ok",
-            "event_id": req.event_id,
-            "new_verdict": req.new_verdict,
-            "rows_updated": rows_updated,
-            "rollback": rollback
-        })),
-    )
 }
-
 async fn soar_blocklist_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let now = Utc::now();
     let active = state.soar_blocklist.active_blocks(now);
@@ -539,7 +590,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/ingest", post(ingest_handler))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            require_ingest_token,
+            require_sensor_token,
         ));
     // P4 Analyst / P5 Admin: đọc trạng thái, HITL override, hot-reload policy.
     let admin_routes = Router::new()
@@ -597,13 +648,25 @@ mod tests {
             soar_blocklist: SoarBlocklist::new(None),
             audit_store: SqliteAuditStore::open_in_memory()
                 .expect("Phải tạo được SQLite in-memory"),
-            api_auth: ApiAuth::new(TEST_INGEST_TOKEN, TEST_ADMIN_TOKEN).unwrap(),
+            api_auth: ApiAuth::new(
+                TEST_ADMIN_TOKEN,
+                &[
+                    (SensorRole::WafShipper, TEST_WAF_TOKEN),
+                    (SensorRole::CowrieShipper, TEST_COWRIE_TOKEN),
+                    (SensorRole::WazuhBridge, TEST_WAZUH_TOKEN),
+                ],
+            )
+            .unwrap(),
         })
     }
 
-    const TEST_INGEST_TOKEN: &str = "test-ingest-token-0123456789abcdef01234567";
+    const TEST_WAF_TOKEN: &str = "test-waf-token-0123456789abcdef0123456789ab";
+    const TEST_COWRIE_TOKEN: &str = "test-cowrie-token-0123456789abcdef0123456";
+    const TEST_WAZUH_TOKEN: &str = "test-wazuh-token-0123456789abcdef01234567";
     const TEST_ADMIN_TOKEN: &str = "test-admin-token-0123456789abcdef012345678";
-    const INGEST_AUTH: &str = "Bearer test-ingest-token-0123456789abcdef01234567";
+    const WAF_AUTH: &str = "Bearer test-waf-token-0123456789abcdef0123456789ab";
+    const COWRIE_AUTH: &str = "Bearer test-cowrie-token-0123456789abcdef0123456";
+    const WAZUH_AUTH: &str = "Bearer test-wazuh-token-0123456789abcdef01234567";
     const ADMIN_AUTH: &str = "Bearer test-admin-token-0123456789abcdef012345678";
 
     #[tokio::test]
@@ -740,7 +803,7 @@ max_failed_logons_threshold: 5
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/ingest")
-                    .header("authorization", INGEST_AUTH)
+                    .header("authorization", WAZUH_AUTH)
                     .header("content-encoding", "gzip")
                     .header("content-type", "application/json")
                     .body(Body::from(compressed))
@@ -796,7 +859,7 @@ max_failed_logons_threshold: 5
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/ingest")
-                    .header("authorization", INGEST_AUTH)
+                    .header("authorization", COWRIE_AUTH)
                     .header("content-type", "application/json")
                     .body(Body::from(serde_json::to_vec(&cowrie_evt).unwrap()))
                     .unwrap(),
@@ -849,7 +912,7 @@ max_failed_logons_threshold: 5
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/ingest")
-                    .header("authorization", INGEST_AUTH)
+                    .header("authorization", COWRIE_AUTH)
                     .header("content-type", "application/json")
                     .body(Body::from(serde_json::to_vec(&cowrie_evt).unwrap()))
                     .unwrap(),
@@ -928,7 +991,7 @@ max_failed_logons_threshold: 5
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/ingest")
-                    .header("authorization", INGEST_AUTH)
+                    .header("authorization", COWRIE_AUTH)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         serde_json::to_vec(&internal_cowrie_evt).unwrap(),
@@ -1007,7 +1070,7 @@ max_failed_logons_threshold: 5
 
     async fn ingest_as_sensor(state: &Arc<AppState>, body: serde_json::Value) -> StatusCode {
         let headers = [
-            ("authorization", INGEST_AUTH),
+            ("authorization", COWRIE_AUTH),
             ("content-type", "application/json"),
         ];
         send(
@@ -1064,7 +1127,21 @@ max_failed_logons_threshold: 5
             "Ingest không token phải bị từ chối"
         );
 
-        let sensor = ("authorization", INGEST_AUTH);
+        let (status, _) = send(
+            &state,
+            "POST",
+            "/api/v1/ingest",
+            &[("authorization", ADMIN_AUTH), json],
+            evt.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "Admin không gửi telemetry"
+        );
+
+        let sensor = ("authorization", COWRIE_AUTH);
         for (method, uri) in [
             ("GET", "/api/v1/soar/blocklist"),
             ("GET", "/api/v1/stats"),
@@ -1102,7 +1179,7 @@ max_failed_logons_threshold: 5
         ))
         .unwrap();
         let headers = [
-            ("authorization", INGEST_AUTH),
+            ("authorization", COWRIE_AUTH),
             ("content-type", "text/plain"),
         ];
         let (status, _) = send(&state, "POST", "/api/v1/ingest", &headers, evt).await;
@@ -1192,8 +1269,10 @@ max_failed_logons_threshold: 5
         );
         // 2) Đăng nhập bình thường, không khớp Sigma -> vào queue nhưng không ghi audit
         assert_eq!(
-            ingest_as_sensor(&state, wazuh_logon_on_erp(&[])).await,
-            StatusCode::OK
+            ingest_bridge_json(&state, wazuh_logon_on_erp(&[]))
+                .await
+                .sensor,
+            "wazuh_bridge"
         );
         assert_eq!(state.queue.len(), 2);
 
@@ -1214,7 +1293,7 @@ max_failed_logons_threshold: 5
     async fn test_api_rejects_gzip_bomb_and_oversized_batch() {
         let state = make_test_state();
         let headers = [
-            ("authorization", INGEST_AUTH),
+            ("authorization", COWRIE_AUTH),
             ("content-type", "application/json"),
             ("content-encoding", "gzip"),
         ];
@@ -1244,14 +1323,131 @@ max_failed_logons_threshold: 5
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     }
 
+    fn waf_json(event_id: &str, host: &str, src_ip: &str) -> serde_json::Value {
+        serde_json::json!({
+            "event_id": event_id,
+            "timestamp": Utc::now().to_rfc3339(),
+            "host": host,
+            "severity": "HIGH",
+            "payload": {
+                "source_type": "WafNginxEvent",
+                "data": {
+                    "host": host,
+                    "src_ip": src_ip,
+                    "method": "GET",
+                    "uri": "/rest/products/search?q=UNION%20SELECT%20email,password",
+                    "status": 200,
+                    "user_agent": "curl/8.5",
+                    "blocked_by_waf": false
+                }
+            }
+        })
+    }
+
+    async fn ingest_status_as(
+        state: &Arc<AppState>,
+        auth: &str,
+        body: serde_json::Value,
+    ) -> StatusCode {
+        let headers = [
+            ("authorization", auth),
+            ("content-type", "application/json"),
+        ];
+        send(
+            state,
+            "POST",
+            "/api/v1/ingest",
+            &headers,
+            serde_json::to_vec(&body).unwrap(),
+        )
+        .await
+        .0
+    }
+
+    #[tokio::test]
+    async fn test_api_sensor_cannot_send_another_sensors_payload() {
+        // Token của WAF shipper gửi sự kiện Cowrie (để được coi là zero-FP) -> 403, không chặn ai
+        let state = make_test_state();
+        let forged = cowrie_json("evt-forged", "198.51.100.66", &Utc::now().to_rfc3339());
+        assert_eq!(
+            ingest_status_as(&state, WAF_AUTH, forged).await,
+            StatusCode::FORBIDDEN
+        );
+        let waf = waf_json("evt-waf-as-cowrie", "EDGE-WAF-01", "198.51.100.67");
+        assert_eq!(
+            ingest_status_as(&state, COWRIE_AUTH, waf).await,
+            StatusCode::FORBIDDEN
+        );
+        assert!(state.soar_blocklist.active_blocks(Utc::now()).is_empty());
+        assert_eq!(
+            state.deduplicator.total_received(),
+            0,
+            "Batch bị từ chối trước khi xử lý"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_api_cowrie_relayed_by_wazuh_is_not_zero_fp() {
+        // Cùng payload Cowrie, cùng IP public: qua token Wazuh thì chỉ PREPARE_HITL
+        let state = make_test_state();
+        let relayed = cowrie_json("evt-relayed", "198.51.100.68", &Utc::now().to_rfc3339());
+        let parsed = ingest_bridge_json(&state, relayed).await;
+        assert_eq!(parsed.authority_decisions.len(), 1);
+        assert_eq!(
+            parsed.authority_decisions[0].authority_tier,
+            AuthorityTier::PrepareHitl
+        );
+        assert!(!state.soar_blocklist.is_blocked("198.51.100.68", Utc::now()));
+
+        let direct = cowrie_json("evt-direct", "198.51.100.69", &Utc::now().to_rfc3339());
+        let parsed = ingest_json_as(&state, COWRIE_AUTH, direct).await;
+        assert_eq!(
+            parsed.authority_decisions[0].authority_tier,
+            AuthorityTier::AutoExecute
+        );
+        assert_eq!(parsed.sensor, "cowrie_shipper");
+    }
+
+    #[tokio::test]
+    async fn test_api_relayed_events_never_auto_execute() {
+        // WAF SQLi trên crown jewel (PIR-001, risk 40) đủ mở khóa AUTO_EXECUTE...
+        let state = make_test_state();
+        let from_waf = waf_json("evt-waf-direct", "WEB-PROD-01", "203.0.113.50");
+        let parsed = ingest_json_as(&state, WAF_AUTH, from_waf).await;
+        assert_eq!(
+            parsed.authority_decisions[0].authority_tier,
+            AuthorityTier::AutoExecute
+        );
+
+        // ...nhưng cùng sự kiện do Wazuh chuyển tiếp thì bị hạ về PREPARE_HITL
+        let from_wazuh = waf_json("evt-waf-relayed", "WEB-PROD-01", "203.0.113.51");
+        let parsed = ingest_bridge_json(&state, from_wazuh).await;
+        assert_eq!(
+            parsed.authority_decisions[0].authority_tier,
+            AuthorityTier::PrepareHitl
+        );
+        assert!(parsed.authority_decisions[0]
+            .reason
+            .contains("wazuh_bridge"));
+        assert!(!state.soar_blocklist.is_blocked("203.0.113.51", Utc::now()));
+    }
+
     /// Gửi 1 sự kiện JSON giống hệt payload của bridge `configs/wazuh/custom-eldreda.py`.
     async fn ingest_bridge_json(state: &Arc<AppState>, body: serde_json::Value) -> IngestResponse {
+        ingest_json_as(state, WAZUH_AUTH, body).await
+    }
+
+    async fn ingest_json_as(
+        state: &Arc<AppState>,
+        auth: &str,
+        body: serde_json::Value,
+    ) -> IngestResponse {
         let resp = build_router(Arc::clone(state))
             .oneshot(
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/ingest")
-                    .header("authorization", INGEST_AUTH)
+                    .header("authorization", auth)
                     .header("content-type", "application/json")
                     .body(Body::from(serde_json::to_vec(&body).unwrap()))
                     .unwrap(),
@@ -1324,7 +1520,7 @@ max_failed_logons_threshold: 5
                 }
             }
         });
-        let parsed = ingest_bridge_json(&state, waf_evt).await;
+        let parsed = ingest_json_as(&state, WAF_AUTH, waf_evt).await;
         assert_eq!(parsed.sigma_hits, 1);
         assert_eq!(parsed.authority_decisions.len(), 1);
         assert_eq!(

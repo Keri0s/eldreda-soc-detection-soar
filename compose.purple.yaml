@@ -96,8 +96,10 @@ services:
     ports:
       - "127.0.0.1:8002:8002"
     environment:
-      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
       - ELDREDA_ADMIN_TOKEN=${ELDREDA_ADMIN_TOKEN:?set ELDREDA_ADMIN_TOKEN in .env}
+      # Token riêng cho từng sensor của lab này (Wazuh không chạy ở stack purple)
+      - ELDREDA_TOKEN_WAF_SHIPPER=${ELDREDA_TOKEN_WAF_SHIPPER:?set ELDREDA_TOKEN_WAF_SHIPPER in .env}
+      - ELDREDA_TOKEN_COWRIE_SHIPPER=${ELDREDA_TOKEN_COWRIE_SHIPPER:?set ELDREDA_TOKEN_COWRIE_SHIPPER in .env}
     volumes:
       - ./configs:/app/configs:ro
       - ./data:/app/data
@@ -112,7 +114,8 @@ services:
     container_name: eldreda_purple_shipper
     environment:
       - ELDREDA_INGEST_URL=http://eldreda_core:8002/api/v1/ingest
-      - ELDREDA_INGEST_TOKEN=${ELDREDA_INGEST_TOKEN:?set ELDREDA_INGEST_TOKEN in .env}
+      - ELDREDA_TOKEN_WAF_SHIPPER=${ELDREDA_TOKEN_WAF_SHIPPER:?set ELDREDA_TOKEN_WAF_SHIPPER in .env}
+      - ELDREDA_TOKEN_COWRIE_SHIPPER=${ELDREDA_TOKEN_COWRIE_SHIPPER:?set ELDREDA_TOKEN_COWRIE_SHIPPER in .env}
     volumes:
       - ./scripts/purple_shipper.py:/app/purple_shipper.py:ro
       - ./data/purple_logs:/logs:ro

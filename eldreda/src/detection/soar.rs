@@ -3,7 +3,22 @@ use chrono::{DateTime, Duration, Utc};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+
+/// Đổi địa chỉ IPv4-mapped IPv6 (`::ffff:10.0.1.55`) về IPv4 (`10.0.1.55`), để các bước so loopback,
+/// `protected_cidrs` và máy quét được cấp phép (đều khai báo theo IPv4) không bị lách bằng dạng IPv6.
+pub fn canonical_ip(addr: IpAddr) -> IpAddr {
+    match addr {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(addr),
+        v4 => v4,
+    }
+}
+
+/// Parse và chuẩn hóa IP (xem `canonical_ip`).
+pub fn parse_canonical_ip(ip: &str) -> Result<IpAddr, std::net::AddrParseError> {
+    ip.trim().parse::<IpAddr>().map(canonical_ip)
+}
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
 
 /// Một bản ghi chặn IP đang hiệu lực trong SOAR Active Containment (kèm TTL tự hết hạn).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,10 +43,28 @@ pub struct RollbackVerification {
     pub verified_at: DateTime<Utc>,
 }
 
+/// Lỗi khi HITL rollback một lệnh chặn. `E` là lỗi của bước ghi audit (`commit`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum RollbackError<E> {
+    InvalidIp(String),
+    /// IP không có lệnh chặn nào đang hiệu lực.
+    NotBlocked,
+    /// IP đang bị chặn bởi một sự kiện khác (`event_id` của lệnh chặn hiện tại).
+    BlockedByOtherEvent(String),
+    /// Không ghi được `waf_blocklist.conf`: lệnh chặn và audit đều giữ nguyên.
+    WafWrite(String),
+    /// Bước ghi audit thất bại: file WAF đã được khôi phục, lệnh chặn vẫn hiệu lực.
+    Commit(E),
+}
+
 /// Bộ máy SOAR Active Containment: sinh rule `deny <IP>;` cho Nginx Edge WAF và chống Self-DoS.
+///
+/// Mọi thao tác ghi (chặn, gỡ chặn, đồng bộ file) đi qua `write_lock`, nên bước kiểm tra
+/// "lệnh chặn này thuộc sự kiện nào" và bước gỡ chặn không thể bị một lệnh chặn mới chen vào giữa.
 pub struct SoarBlocklist {
     entries: DashMap<String, BlockEntry>,
     waf_conf_path: Option<PathBuf>,
+    write_lock: Mutex<()>,
 }
 
 impl SoarBlocklist {
@@ -39,22 +72,21 @@ impl SoarBlocklist {
         Self {
             entries: DashMap::new(),
             waf_conf_path,
+            write_lock: Mutex::new(()),
         }
     }
 
-    /// **TODO #1 của bạn:** Chặn IP kẻ tấn công kèm hàng rào chống Self-DoS và bắt buộc TTL.
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        // Mutex chỉ bảo vệ thứ tự ghi, không giữ dữ liệu: dùng tiếp được dù bị poisoned.
+        self.write_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Chặn IP kèm TTL và ghi ngay `waf_blocklist.conf`.
     ///
-    /// Gợi ý từng bước:
-    /// 1. Parse địa chỉ IP để kiểm tra hợp lệ:
-    ///    `let parsed_ip: IpAddr = ip.parse().map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;`
-    /// 2. Chống Self-DoS #1 — Không bao giờ chặn loopback (`127.0.0.1`, `::1`) hay unspecified (`0.0.0.0`):
-    ///    `if parsed_ip.is_loopback() || parsed_ip.is_unspecified() { return Ok(false); }`
-    /// 3. Chống Self-DoS #2 — Không bao giờ chặn dải máy quét nội bộ được cấp phép trong Policy:
-    ///    `if policy.authorized_scanners.iter().any(|net| net.contains(&parsed_ip)) { return Ok(false); }`
-    /// 4. Bắt buộc phải có thời hạn TTL dương (tránh khóa vĩnh viễn IP động/CGNAT):
-    ///    `if ttl_secs <= 0 { return Err("TTL phải > 0 giây để tránh chặn vĩnh viễn IP động!".to_string()); }`
-    /// 5. Tạo `BlockEntry` (với `expires_at: now + Duration::seconds(ttl_secs)`), lưu vào `self.entries.insert(ip.to_string(), entry);`,
-    ///    gọi `self.sync_nginx_file(now)?;` rồi trả về `Ok(true)`.
+    /// Trả `Ok(false)` (không chặn) với loopback, unspecified và máy quét được cấp phép trong policy;
+    /// trả lỗi khi IP không hợp lệ hoặc `ttl_secs <= 0`.
     pub fn block_ip(
         &self,
         ip: &str,
@@ -85,9 +117,8 @@ impl SoarBlocklist {
         now: DateTime<Utc>,
         policy: &CompiledTier0Policy,
     ) -> Result<bool, String> {
-        let parsed_ip: IpAddr = ip
-            .parse()
-            .map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;
+        let parsed_ip =
+            parse_canonical_ip(ip).map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?;
         if parsed_ip.is_loopback() || parsed_ip.is_unspecified() {
             return Ok(false);
         }
@@ -110,67 +141,94 @@ impl SoarBlocklist {
             blocked_at: now,
             expires_at: now + Duration::seconds(ttl_secs),
         };
+        let _guard = self.lock();
         self.entries.insert(normalized_ip, entry);
         Ok(true)
     }
 
     /// `event_id` đã gây ra lệnh chặn đang hiệu lực cho IP này (None nếu không bị chặn / đã hết hạn).
     pub fn source_event_of(&self, ip: &str, now: DateTime<Utc>) -> Option<String> {
-        let normalized_ip = ip.parse::<IpAddr>().ok()?.to_string();
+        let normalized_ip = parse_canonical_ip(ip).ok()?.to_string();
         self.entries
             .get(&normalized_ip)
             .filter(|entry| now < entry.expires_at)
             .map(|entry| entry.source_event_id.clone())
     }
 
-    /// **TODO #2 của bạn:** Kiểm tra tại thời điểm `now` IP này có đang bị chặn (chưa hết hạn TTL) hay không.
-    ///
-    /// Gợi ý từng bước:
-    /// ```rust,ignore
-    /// if let Some(entry) = self.entries.get(ip) {
-    ///     now < entry.expires_at
-    /// } else {
-    ///     false
-    /// }
-    /// ```
+    /// IP có đang bị chặn (chưa hết TTL) tại thời điểm `now` hay không.
     pub fn is_blocked(&self, ip: &str, now: DateTime<Utc>) -> bool {
-        if let Some(entry) = self.entries.get(ip) {
-            now < entry.expires_at
-        } else {
-            false
-        }
+        let key = parse_canonical_ip(ip)
+            .map(|a| a.to_string())
+            .unwrap_or_else(|_| ip.to_string());
+        self.entries
+            .get(&key)
+            .is_some_and(|entry| now < entry.expires_at)
     }
 
-    /// **TODO #2 (Lab C.2) của bạn:** Gỡ chặn IP khi SOC Analyst đánh dấu `FALSE_POSITIVE` / `BENIGN_PROBE` (HITL Rollback)
-    /// và kiểm chứng lại ngay rằng file `waf_blocklist.conf` đã sạch IP đó (*TSRO Outcome Verification*).
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Parse & chuẩn hóa IP:
-    ///    `let normalized_ip = ip.parse::<IpAddr>().map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?.to_string();`
-    /// 2. Gỡ bản ghi khỏi `DashMap`:
-    ///    `let was_blocked = self.entries.remove(&normalized_ip).is_some();`
-    /// 3. Đồng bộ lại file `waf_blocklist.conf` để Nginx Edge WAF lập tức mở khóa:
-    ///    `self.sync_nginx_file(now)?;`
-    /// 4. Kiểm chứng lại trạng thái sau hoàn tác:
-    ///    `let still_blocked_after_rollback = self.is_blocked(&normalized_ip, now);`
-    /// 5. Trả về `Ok(RollbackVerification { ip: normalized_ip, was_blocked, still_blocked_after_rollback, rollback_reason: rollback_reason.to_string(), verified_at: now })`.
+    /// HITL rollback có điều kiện, chạy trọn trong `write_lock`:
+    /// 1. IP phải đang bị chặn bởi đúng `expected_event_id`;
+    /// 2. ghi `waf_blocklist.conf` không còn IP đó (lỗi thì không đổi gì);
+    /// 3. gọi `commit` (ghi audit); lỗi thì ghi lại file cũ và giữ nguyên lệnh chặn;
+    /// 4. chỉ khi cả hai thành công mới xóa lệnh chặn khỏi bộ nhớ.
+    pub fn rollback_block<E>(
+        &self,
+        ip: &str,
+        expected_event_id: &str,
+        rollback_reason: &str,
+        now: DateTime<Utc>,
+        commit: impl FnOnce() -> Result<(), E>,
+    ) -> Result<RollbackVerification, RollbackError<E>> {
+        let normalized_ip = parse_canonical_ip(ip)
+            .map_err(|e| RollbackError::InvalidIp(format!("IP không hợp lệ '{ip}': {e}")))?
+            .to_string();
+        let _guard = self.lock();
+        let source = self
+            .entries
+            .get(&normalized_ip)
+            .filter(|entry| now < entry.expires_at)
+            .map(|entry| entry.source_event_id.clone())
+            .ok_or(RollbackError::NotBlocked)?;
+        if source != expected_event_id {
+            return Err(RollbackError::BlockedByOtherEvent(source));
+        }
+        let previous = self.render_conf(now, None);
+        let without_ip = self.render_conf(now, Some(&normalized_ip));
+        self.write_conf(&without_ip)
+            .map_err(RollbackError::WafWrite)?;
+        if let Err(err) = commit() {
+            if let Err(restore_err) = self.write_conf(&previous) {
+                eprintln!("[SOAR] Không khôi phục được waf_blocklist.conf: {restore_err}");
+            }
+            return Err(RollbackError::Commit(err));
+        }
+        self.entries.remove(&normalized_ip);
+        Ok(RollbackVerification {
+            still_blocked_after_rollback: self.is_blocked(&normalized_ip, now),
+            ip: normalized_ip,
+            was_blocked: true,
+            rollback_reason: rollback_reason.to_string(),
+            verified_at: now,
+        })
+    }
+
+    /// Gỡ chặn IP vô điều kiện (dùng cho công cụ vận hành và test). Ghi file trước, rồi mới xóa khỏi bộ nhớ.
     pub fn unblock_ip(
         &self,
         ip: &str,
         rollback_reason: &str,
         now: DateTime<Utc>,
     ) -> Result<RollbackVerification, String> {
-        let normalized_ip = ip
-            .parse::<IpAddr>()
+        let normalized_ip = parse_canonical_ip(ip)
             .map_err(|e| format!("IP không hợp lệ '{ip}': {e}"))?
             .to_string();
-        let was_blocked = self.entries.remove(&normalized_ip).is_some();
-        self.sync_nginx_file(now)?;
-        let still_blocked_after_rollback = self.is_blocked(&normalized_ip, now);
+        let _guard = self.lock();
+        let was_blocked = self.is_blocked(&normalized_ip, now);
+        self.write_conf(&self.render_conf(now, Some(&normalized_ip)))?;
+        self.entries.remove(&normalized_ip);
         Ok(RollbackVerification {
+            still_blocked_after_rollback: self.is_blocked(&normalized_ip, now),
             ip: normalized_ip,
             was_blocked,
-            still_blocked_after_rollback,
             rollback_reason: rollback_reason.to_string(),
             verified_at: now,
         })
@@ -186,7 +244,15 @@ impl SoarBlocklist {
 
     /// Kết xuất nội dung file cấu hình `deny <IP>;` chuẩn cho Nginx Edge WAF.
     pub fn render_nginx_deny_conf(&self, now: DateTime<Utc>) -> String {
-        let active = self.active_blocks(now);
+        self.render_conf(now, None)
+    }
+
+    fn render_conf(&self, now: DateTime<Utc>, exclude_ip: Option<&str>) -> String {
+        let active: Vec<BlockEntry> = self
+            .active_blocks(now)
+            .into_iter()
+            .filter(|entry| Some(entry.ip.as_str()) != exclude_ip)
+            .collect();
         if active.is_empty() {
             return "# Eldreda SOAR Active Blocklist — 0 active blocks\n".to_string();
         }
@@ -203,8 +269,15 @@ impl SoarBlocklist {
         out
     }
 
-    /// Ghi nguyên tử file `waf_blocklist.conf` nếu đã cấu hình đường dẫn đĩa.
+    /// Ghi lại `waf_blocklist.conf` theo trạng thái hiện tại (bỏ các lệnh chặn đã hết TTL).
     pub fn sync_nginx_file(&self, now: DateTime<Utc>) -> Result<(), String> {
+        let _guard = self.lock();
+        self.write_conf(&self.render_conf(now, None))
+    }
+
+    /// Ghi nguyên tử: ghi file tạm cùng thư mục rồi rename đè lên file thật, để Nginx không bao giờ
+    /// đọc phải file rỗng hoặc ghi dở. Phải gọi khi đang giữ `write_lock`.
+    fn write_conf(&self, content: &str) -> Result<(), String> {
         let Some(ref path) = self.waf_conf_path else {
             return Ok(());
         };
@@ -214,16 +287,20 @@ impl SoarBlocklist {
                     .map_err(|e| format!("Không tạo được thư mục WAF conf: {e}"))?;
             }
         }
-        let content = self.render_nginx_deny_conf(now);
-        std::fs::write(path, content).map_err(|e| {
-            format!(
-                "Không ghi được file WAF blocklist '{}': {e}",
-                path.display()
-            )
-        })
+        let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp");
+        let tmp_path = path.with_file_name(tmp_name);
+        std::fs::write(&tmp_path, content)
+            .and_then(|_| std::fs::rename(&tmp_path, path))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp_path);
+                format!(
+                    "Không ghi được file WAF blocklist '{}': {e}",
+                    path.display()
+                )
+            })
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +415,132 @@ max_failed_logons_threshold: 10
             .contains("deny 203.0.113.45;"));
 
         let _ = std::fs::remove_file(&conf_path);
+    }
+
+    fn temp_conf(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("eldreda_{name}_{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn test_rollback_refuses_a_newer_block_for_the_same_ip() {
+        let policy = test_policy();
+        let soar = SoarBlocklist::new(None);
+        let t0 = Utc::now();
+        soar.block_ip_for_event("198.51.100.5", "r", "rule", "evt-a", 900, t0, &policy)
+            .unwrap();
+        // Sự kiện mới chặn lại cùng IP: lệnh chặn giờ thuộc evt-b
+        soar.block_ip_for_event("198.51.100.5", "r", "rule", "evt-b", 900, t0, &policy)
+            .unwrap();
+        let mut committed = false;
+        let result = soar.rollback_block("198.51.100.5", "evt-a", "FP", t0, || {
+            committed = true;
+            Ok::<(), String>(())
+        });
+        assert_eq!(
+            result,
+            Err(RollbackError::BlockedByOtherEvent("evt-b".to_string()))
+        );
+        assert!(!committed, "Không được ghi audit khi rollback bị từ chối");
+        assert!(soar.is_blocked("198.51.100.5", t0));
+        assert_eq!(
+            soar.rollback_block("198.51.100.9", "evt-a", "FP", t0, || Ok::<(), String>(())),
+            Err(RollbackError::NotBlocked)
+        );
+    }
+
+    #[test]
+    fn test_rollback_keeps_block_and_skips_audit_when_waf_write_fails() {
+        let policy = test_policy();
+        // Thư mục cha là một file -> không tạo được thư mục, ghi WAF chắc chắn lỗi
+        let blocker = temp_conf("blocker");
+        std::fs::write(&blocker, "x").unwrap();
+        let soar = SoarBlocklist::new(Some(blocker.join("waf_blocklist.conf")));
+        let t0 = Utc::now();
+        soar.block_ip_for_event("198.51.100.6", "r", "rule", "evt-a", 900, t0, &policy)
+            .unwrap();
+        let mut committed = false;
+        let result = soar.rollback_block("198.51.100.6", "evt-a", "FP", t0, || {
+            committed = true;
+            Ok::<(), String>(())
+        });
+        assert!(matches!(result, Err(RollbackError::WafWrite(_))));
+        assert!(
+            !committed,
+            "Audit không được ghi FALSE_POSITIVE khi WAF chưa gỡ chặn"
+        );
+        assert!(soar.is_blocked("198.51.100.6", t0));
+        let _ = std::fs::remove_file(&blocker);
+    }
+
+    #[test]
+    fn test_rollback_restores_waf_file_when_audit_commit_fails() {
+        let policy = test_policy();
+        let conf = temp_conf("restore");
+        let soar = SoarBlocklist::new(Some(conf.clone()));
+        let t0 = Utc::now();
+        soar.block_ip_for_event("198.51.100.7", "r", "rule", "evt-a", 900, t0, &policy)
+            .unwrap();
+        soar.sync_nginx_file(t0).unwrap();
+
+        let result = soar.rollback_block("198.51.100.7", "evt-a", "FP", t0, || {
+            Err::<(), String>("sqlite busy".to_string())
+        });
+        assert_eq!(
+            result,
+            Err(RollbackError::Commit("sqlite busy".to_string()))
+        );
+        assert!(soar.is_blocked("198.51.100.7", t0));
+        assert!(std::fs::read_to_string(&conf)
+            .unwrap()
+            .contains("deny 198.51.100.7;"));
+
+        let ok = soar
+            .rollback_block("198.51.100.7", "evt-a", "FP", t0, || Ok::<(), String>(()))
+            .unwrap();
+        assert!(ok.was_blocked && !ok.still_blocked_after_rollback);
+        assert!(!std::fs::read_to_string(&conf)
+            .unwrap()
+            .contains("deny 198.51.100.7;"));
+        assert!(!conf
+            .with_file_name(format!(
+                "{}.tmp",
+                conf.file_name().unwrap().to_string_lossy()
+            ))
+            .exists());
+        let _ = std::fs::remove_file(&conf);
+    }
+
+    #[test]
+    fn test_ipv4_mapped_ipv6_cannot_bypass_self_dos_guards() {
+        let policy = test_policy();
+        let soar = SoarBlocklist::new(None);
+        let t0 = Utc::now();
+        // Loopback, unspecified và máy quét được cấp phép viết dưới dạng IPv6 vẫn không bị chặn
+        for ip in [
+            "::ffff:127.0.0.1",
+            "::ffff:0.0.0.0",
+            "::ffff:192.168.1.50",
+            "::FFFF:10.200.0.42",
+        ] {
+            assert!(
+                !soar.block_ip(ip, "r", "rule", 900, t0, &policy).unwrap(),
+                "{ip}"
+            );
+        }
+        // IP thường được lưu và ghi ra Nginx ở dạng IPv4, tra được bằng cả hai dạng
+        assert!(soar
+            .block_ip("::ffff:198.51.100.8", "r", "rule", 900, t0, &policy)
+            .unwrap());
+        assert!(soar.is_blocked("198.51.100.8", t0));
+        assert!(soar.is_blocked("::ffff:198.51.100.8", t0));
+        assert!(soar
+            .render_nginx_deny_conf(t0)
+            .contains("deny 198.51.100.8;"));
+        assert_eq!(
+            canonical_ip("2001:db8::1".parse().unwrap()).to_string(),
+            "2001:db8::1"
+        );
     }
 }

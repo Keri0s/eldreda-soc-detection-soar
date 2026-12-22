@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 
+/// Nhãn SOC Analyst được phép ghi qua HITL override.
+pub const OVERRIDE_LABELS: [&str; 4] = [
+    "TRUE_POSITIVE",
+    "FALSE_POSITIVE",
+    "BENIGN_PROBE",
+    "SUSPICIOUS",
+];
+
+pub fn is_valid_override_label(label: &str) -> bool {
+    OVERRIDE_LABELS.contains(&label)
+}
+
 /// Bản ghi kiểm toán HITL (Human-in-the-Loop) lưu trong Hot SQLite để SOC Analyst tra cứu & sửa nhãn.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditRecord {
@@ -57,6 +69,22 @@ impl SqliteAuditStore {
         }
         let conn = Connection::open(path_ref)
             .map_err(|e| format!("Không mở được SQLite '{}': {e}", path_ref.display()))?;
+        // SQLite tự lùi về chế độ chỉ đọc khi không có quyền ghi file; khi đó mọi lệnh chặn và
+        // rollback sẽ không ghi được audit. Dừng ngay thay vì chạy tiếp mà mất audit.
+        if conn
+            .is_readonly(rusqlite::DatabaseName::Main)
+            .map_err(|e| format!("Không kiểm tra được quyền ghi SQLite: {e}"))?
+        {
+            return Err(format!(
+                "SQLite '{}' chỉ đọc được với user hiện tại. Nếu file được tạo khi container còn chạy bằng root, \
+                 đổi chủ sở hữu: docker run --rm -v ./data:/d alpine chown 10001:10001 /d/{}*",
+                path_ref.display(),
+                path_ref
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ));
+        }
         Self::init_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -175,34 +203,15 @@ impl SqliteAuditStore {
         Ok(out)
     }
 
-    /// **TODO #1 của bạn:** Ghi nhận phản hồi HITL (Human-in-the-Loop) của SOC Analyst bằng Parameterized SQL.
-    ///
-    /// Gợi ý từng bước:
-    /// 1. Kiểm tra `new_verdict` bắt buộc phải thuộc 1 trong 4 nhãn chuẩn:
-    ///    `matches!(new_verdict, "TRUE_POSITIVE" | "FALSE_POSITIVE" | "BENIGN_PROBE" | "SUSPICIOUS")`
-    ///    Nếu không hợp lệ -> trả `Err(format!("Nhãn override không hợp lệ: {new_verdict}"))`.
-    /// 2. Lấy khóa kết nối:
-    ///    `let conn = self.conn.lock().map_err(|e| format!("Lỗi khóa SQLite Mutex: {e}"))?;`
-    /// 3. Chạy câu lệnh `UPDATE` dùng `params![new_verdict, note, event_id]` (tuyệt đối chống SQLi!):
-    ///    ```rust,ignore
-    ///    let updated = conn
-    ///        .execute(
-    ///            "UPDATE audit_verdicts SET analyst_override = ?1, analyst_note = ?2 WHERE event_id = ?3",
-    ///            params![new_verdict, note, event_id],
-    ///        )
-    ///        .map_err(|e| format!("Lỗi cập nhật HITL override: {e}"))?;
-    ///    Ok(updated)
-    ///    ```
+    /// Ghi nhãn HITL của SOC Analyst bằng câu SQL có tham số (chống SQL injection).
+    /// Nhãn phải thuộc `OVERRIDE_LABELS`; trả số dòng được cập nhật (0 nếu không có `event_id` này).
     pub fn apply_analyst_override(
         &self,
         event_id: &str,
         new_verdict: &str,
         note: &str,
     ) -> Result<usize, String> {
-        if !matches!(
-            new_verdict,
-            "TRUE_POSITIVE" | "FALSE_POSITIVE" | "BENIGN_PROBE" | "SUSPICIOUS"
-        ) {
+        if !is_valid_override_label(new_verdict) {
             return Err(format!("Nhãn override không hợp lệ: {new_verdict}"));
         }
         let conn = self

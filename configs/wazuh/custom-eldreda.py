@@ -131,7 +131,7 @@ def main() -> int:
         data=json.dumps(ocsf).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            # api_key = ELDREDA_INGEST_TOKEN (vai trò sensor), cấu hình trong ossec.conf <api_key>
+            # api_key = ELDREDA_TOKEN_WAZUH (vai trò sensor), cấu hình trong ossec.conf <api_key>
             "Authorization": f"Bearer {api_key}",
         },
         method="POST",

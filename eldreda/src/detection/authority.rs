@@ -1,7 +1,7 @@
+use crate::detection::soar::parse_canonical_ip;
 use arc_swap::ArcSwap;
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
-use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -110,38 +110,15 @@ impl CompiledResponseAuthorityPolicy {
             .any(|s| s == &tag_lower)
     }
 
-    /// **TODO #1 của bạn:** Thực thi Evidence Gate để quyết định tầng thẩm quyền phản ứng
-    /// (`Recommend` ➔ `PrepareHitl` ➔ `AutoExecute` kèm TTL).
+    /// Evidence Gate chọn tầng thẩm quyền phản ứng (`RECOMMEND` ➔ `PREPARE_HITL` ➔ `AUTO_EXECUTE` kèm TTL):
+    /// - IP không hợp lệ, hoặc chưa có Sigma match / correlation ➔ `RECOMMEND`.
+    /// - IP thuộc loopback, unspecified hoặc `protected_cidrs` ➔ luôn `PREPARE_HITL`.
+    /// - Có correlation, nguồn zero-FP, đủ `min_sigma_hits_for_auto` hoặc `pir_risk_score >= 40` ➔ `AUTO_EXECUTE`.
+    /// - Còn lại ➔ `PREPARE_HITL`.
     ///
-    /// Gợi ý từng bước:
-    /// 1. Parse `ctx.target_ip` thành `IpAddr`:
-    ///    ```rust,ignore
-    ///    let Ok(ip) = ctx.target_ip.parse::<IpAddr>() else {
-    ///        return AuthorityDecision {
-    ///            policy_id: self.policy_id.clone(),
-    ///            authority_tier: AuthorityTier::Recommend,
-    ///            allowed_ttl_secs: None,
-    ///            reason: format!("IP mục tiêu '{}' không hợp lệ -> chỉ đề xuất", ctx.target_ip),
-    ///            target_ip: ctx.target_ip.to_string(),
-    ///        };
-    ///    };
-    ///    ```
-    /// 2. Kiểm tra thiếu bằng chứng (`ctx.sigma_hit_count == 0 && !ctx.has_correlated_incident`):
-    ///    ➔ Trả `AuthorityDecision` với `authority_tier: AuthorityTier::Recommend`, `allowed_ttl_secs: None`,
-    ///    `reason: "Chưa đủ bằng chứng Sigma/Correlation -> chỉ đề xuất (RECOMMEND)".to_string()`.
-    /// 3. Guardrail Protected Asset / CIDR:
-    ///    `let is_protected = ip.is_loopback() || ip.is_unspecified() || self.protected_cidrs.iter().any(|net| net.contains(&ip));`
-    ///    Nếu `is_protected` ➔ BẮT BUỘC hạ về `AuthorityTier::PrepareHitl`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
-    ///    `reason: "Protected Asset / CIDR — yêu cầu SOC Analyst duyệt (HITL)".to_string()`.
-    /// 4. Evidence Gate cho `AutoExecute`:
-    ///    Nếu `ctx.has_correlated_incident || self.is_zero_fp_source(ctx.source_tag) || ctx.sigma_hit_count >= self.min_sigma_hits_for_auto || ctx.pir_risk_score >= 40`:
-    ///    ➔ Trả `AuthorityTier::AutoExecute`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
-    ///    `reason: "Đủ bằng chứng đa tầng ngoài Protected CIDR -> AUTO_EXECUTE kèm TTL".to_string()`.
-    ///    Ngược lại:
-    ///    ➔ Trả `AuthorityTier::PrepareHitl`, `allowed_ttl_secs: Some(self.default_auto_ttl_secs)`,
-    ///    `reason: "Mới có tín hiệu đơn lẻ -> PREPARE_HITL chờ SOC Analyst xác nhận".to_string()`.
+    /// Sensor nào được phép kích hoạt `AUTO_EXECUTE` do `ingest::api` quyết định theo danh tính token.
     pub fn decide(&self, ctx: &EvidenceContext<'_>) -> AuthorityDecision {
-        let Ok(ip) = ctx.target_ip.parse::<IpAddr>() else {
+        let Ok(ip) = parse_canonical_ip(ctx.target_ip) else {
             return AuthorityDecision {
                 policy_id: self.policy_id.clone(),
                 authority_tier: AuthorityTier::Recommend,
@@ -365,5 +342,21 @@ zero_fp_auto_sources:
             pir_risk_score: 0,
         });
         assert_eq!(attacker.authority_tier, AuthorityTier::AutoExecute);
+    }
+
+    #[test]
+    fn test_authority_protected_check_sees_through_ipv4_mapped_ipv6() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/response_authority.yml");
+        let policy = ResponseAuthorityStore::from_file(&path).unwrap().current();
+        for ip in ["::ffff:10.0.1.55", "::ffff:172.28.3.1", "::ffff:127.0.0.1"] {
+            let decision = policy.decide(&EvidenceContext {
+                target_ip: ip,
+                source_tag: "cowrie_honeypot",
+                sigma_hit_count: 3,
+                has_correlated_incident: true,
+                pir_risk_score: 90,
+            });
+            assert_eq!(decision.authority_tier, AuthorityTier::PrepareHitl, "{ip}");
+        }
     }
 }

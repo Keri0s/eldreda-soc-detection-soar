@@ -54,6 +54,8 @@ fn load_app_state() -> Result<Arc<AppState>, String> {
     let pir_path = resolve_repo_path("configs/pirs.yml");
     let authority_path = resolve_repo_path("configs/response_authority.yml");
     let sigma_dir = resolve_repo_path("data/knowledge/sigma_rules");
+    let api_auth = ApiAuth::from_env()?;
+    println!("Sensor được bật: {}", api_auth.enabled_sensors().join(", "));
 
     Ok(Arc::new(AppState {
         policy_store: PolicyStore::from_file(&policy_path)?,
@@ -67,7 +69,7 @@ fn load_app_state() -> Result<Arc<AppState>, String> {
         // File runtime có thể chưa tồn tại lần chạy đầu: dùng resolve_output_path để luôn nằm trong ./data.
         soar_blocklist: SoarBlocklist::new(Some(resolve_output_path("data/waf_blocklist.conf"))),
         audit_store: SqliteAuditStore::open(resolve_output_path("data/audit_hitl.db"))?,
-        api_auth: ApiAuth::from_env()?,
+        api_auth,
     }))
 }
 
