@@ -1,0 +1,6 @@
+# Build context is ./eldreda: only Cargo.toml, Cargo.lock and src/ are needed.
+target/
+**/*.rs.bk
+*.pdb
+.git/
+.gitignore
