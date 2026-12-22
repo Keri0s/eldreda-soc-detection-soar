@@ -9,6 +9,8 @@
 - **Mức độ nghiêm trọng cuối cùng:** `P0Critical`
     
 
+> **Ghi chú thay đổi hành vi (2026-12-18):** Lệnh chặn tự động `203.0.113.77` mô tả bên dưới xảy ra khi sự kiện Cowrie đi qua Wazuh và mọi sensor dùng chung một token. Từ bản vá ngày 2026-12-18, chỉ log do chính honeypot gửi lên (token `cowrie_shipper`) mới là nguồn zero-FP; sự kiện Cowrie do Wazuh chuyển tiếp chỉ ra `PREPARE_HITL` và chờ Analyst duyệt. Lý do: một token Wazuh bị lộ không được biến thành quyền chặn IP tùy ý. Phát lại Case 02 qua Wazuh hiện cho ra quyết định `PREPARE_HITL` cho `203.0.113.77`; luồng HITL Rollback vẫn kiểm chứng được ở purple lab.
+
 > **Ghi chú phiên bản ATT&CK:** Báo cáo dùng ID cũ. Trong ATT&CK v20.1, MITRE thu hồi (revoke) các ID dưới đây và chuyển sang tactic mới *Defense Impairment* (`TA0112`):
 > - `T1562.001` Disable or Modify Tools ➔ `T1685` Disable or Modify Tools
 > - `T1070.001` Clear Windows Event Logs ➔ `T1685.005` Clear Windows Event Logs

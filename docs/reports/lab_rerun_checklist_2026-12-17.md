@@ -1,5 +1,7 @@
 # Checklist chạy lại lab sau đợt vá bảo mật (2026-12-17)
 
+> **Cập nhật 2026-12-18:** `ELDREDA_INGEST_TOKEN` dùng chung đã được thay bằng token riêng cho từng sensor (`ELDREDA_TOKEN_WAF_SHIPPER`, `ELDREDA_TOKEN_COWRIE_SHIPPER`, `ELDREDA_TOKEN_WAZUH`), xem `.env.example`. Các lệnh dưới đây ghi lại đúng lần chạy ngày 2026-12-17; khi chạy lại, dùng một token sensor thay cho `$sensor`.
+
 Đợt vá này thêm xác thực API bằng token, tách mạng Docker của purple-team lab và đổi IP. Mạng: `dmz_net` (internal: redteam, WAF, Cowrie), `app_net` (internal: WAF, Juice Shop), `ingress_net` (WAF, Cowrie, chỉ để publish cổng ra host), `soc_net` (Eldreda, shipper, Prometheus, Grafana). Code đã qua 90/90 test và `docker compose config`, nhưng **chưa chạy trên Docker thật**. Checklist này kiểm tra những gì test tự động không kiểm được. Ghi kết quả vào cột cuối mỗi bảng.
 
 Chạy tất cả lệnh trong PowerShell tại `D:\Projects\Log_Analyst`. Khoảng 45–60 phút.

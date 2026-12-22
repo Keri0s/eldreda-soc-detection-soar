@@ -6,8 +6,8 @@ Eldreda v3.0 is a single-binary Pure Rust SOC triage and TSRO SOAR sidecar (`eld
 
 ## Principals
 - P1 External attacker: remote actor sending HTTP traffic to Edge WAF (`edge_waf`), SSH/Telnet commands to `cowrie_honeypot`, or generating malicious Windows/Suricata/CloudTrail telemetry. Controls: HTTP URLs, headers (`User-Agent`, `X-Forwarded-For`), request payloads, command lines, CloudTrail `requestParameters`, and crafted prompt-injection strings embedded in logs. Trusted for: nothing.
-- P2 Co-located network/compromised sensor actor (assumed): an attacker inside the Docker bridge network (`eldreda_purple_net` / `eldreda_case01_net`, e.g., `redteam` `172.28.0.99`) or on a compromised log shipper host who can reach `eldreda_core:8002` directly. Controls: raw HTTP requests to `/api/v1/*`, gzipped ingest bodies, YAML policy reload bodies, and HITL override payloads. Trusted for: nothing beyond valid OCSF event delivery if authenticated as a sensor (assumed).
-- P3 Authorized log shipper / Wazuh bridge: `configs/wazuh/custom-eldreda.py`, `scripts/purple_shipper.py`, and Fluent Bit forwarding JSON/Gzip alerts to `POST /api/v1/ingest`. Controls: alert JSON payloads, `Content-Encoding: gzip` bodies, and mapped `src_ip`/`host` fields. Trusted for: submitting alerts to `/api/v1/ingest`, not for altering security policies or performing HITL overrides (assumed).
+- P2 Co-located network/compromised sensor actor (assumed): the `redteam` container on the internal `dmz_net` (`198.51.100.99`, reaches only `edge_waf` and `cowrie_honeypot`), a compromised `edge_waf`/`cowrie_honeypot` container (also on the routable `ingress_net`), or a compromised log-shipper host that can reach `eldreda_core:8002`. Controls: raw HTTP requests to `/api/v1/*`, gzipped ingest bodies, YAML policy reload bodies, and HITL override payloads. Trusted for: nothing; requests without a valid bearer token are rejected (401).
+- P3 Authorized sensors, each with its own bearer token: `waf_shipper` and `cowrie_shipper` (`scripts/purple_shipper.py`, `ELDREDA_TOKEN_WAF_SHIPPER` / `ELDREDA_TOKEN_COWRIE_SHIPPER`) and `wazuh_bridge` (`configs/wazuh/custom-eldreda.py`, `ELDREDA_TOKEN_WAZUH`). Controls: alert JSON payloads, `Content-Encoding: gzip` bodies, and mapped `src_ip`/`host` fields. Trusted for: `POST /api/v1/ingest` with its own payload types only (WAF events, Cowrie events, or relayed SIEM events); not for admin endpoints. Response trust follows token identity: only `cowrie_shipper` is a zero-FP source, and only `waf_shipper`/`cowrie_shipper` may trigger AUTO_EXECUTE. A compromised `waf_shipper`/`cowrie_shipper` token can still auto-block non-protected IPs for the TTL (accepted: these sensors sit on the enforcement point).
 - P4 SOC Analyst (L2/L3): human operator reviewing alerts, submitting HITL overrides/rollbacks (`POST /api/v1/hitl/override`), inspecting `/api/v1/soar/blocklist` and `/api/v1/stats`, and running offline CLI ingestion/export commands. Controls: HITL verdict overrides, analyst notes, rollback IPs, and local CLI arguments. Trusted for: overriding verdicts and rolling back SOAR blocks, not for modifying container host OS or bypassing audit integrity.
 - P5 SOC Administrator / Detection Engineer: operator managing `configs/*.yml`, Sigma rules (`data/knowledge/sigma_rules/`), Wazuh rules, Docker Compose files, and policy hot-reloads (`POST /api/v1/policies/reload`). Controls: policy YAML, Sigma YAML, deployment configuration, and environment variables (`ELDREDA_HOST`). Trusted for: full configuration and policy lifecycle.
 
@@ -33,7 +33,7 @@ Eldreda v3.0 is a single-binary Pure Rust SOC triage and TSRO SOAR sidecar (`eld
   Reason: does not ship; static investigation datasets and captured honeypot/WAF logs, not executable code. Source: `data/README.md`, `.gitignore`.
 - N3 Intentional application vulnerabilities inside third-party decoy/target containers (`juice_shop`, `cowrie_honeypot`) and local case replay scripts (`configs/wazuh/replay_case01.py`, `configs/wazuh/replay_case02.py`, `scripts/replay_case02.ps1`).
   Reason: intentional lab targets and offline replay fixtures; only the trust boundary from their outputs/network into Eldreda is in scope. Source: `compose.purple.yaml`, `README.md`.
-- N4 Local-only Grafana default credentials (`admin/admin`) and `:latest` image tags on decoy containers (`juice_shop`, `cowrie_honeypot`) when bound strictly to `127.0.0.1` for single-host lab exercises.
+- N4 `:latest` image tags on decoy containers (`juice_shop`, `cowrie_honeypot`) when bound strictly to `127.0.0.1` for single-host lab exercises. (Grafana uses `GRAFANA_ADMIN_PASSWORD` from `.env`; default `admin/admin` is no longer accepted.)
   Reason: accepted risk for local training lab (`compose.purple.yaml`), not for production deployment (assumed). Source: `compose.purple.yaml`.
 - N5 Live AWS IAM, S3 bucket, or Amazon Athena policies outside this repository.
   Reason: handled elsewhere; external cloud configuration is not visible in source and must be reported as `needs_validation` only if decisive for a source-grounded finding. Source: `README.md`.
@@ -47,12 +47,14 @@ Eldreda v3.0 is a single-binary Pure Rust SOC triage and TSRO SOAR sidecar (`eld
 
 ### S1 Eldreda HTTP Ingest & Control API
 - paths: `eldreda/src/ingest/api.rs`, `eldreda/src/ingest/dedup.rs`, `eldreda/src/ingest/correlator.rs`, `eldreda/src/ingest/queue.rs`, `eldreda/src/ingest/mod.rs`, `eldreda/src/domain/**`, `eldreda/src/main.rs`, `eldreda/src/lib.rs`
-- reached by: P2, P3, P4, P5 (and P1 indirectly via forwarded telemetry fields)
+- reached by: P2, P3, P4, P5 (and P1 indirectly via forwarded telemetry fields). `/health` and `/metrics` are unauthenticated; every `/api/v1/*` route requires a bearer token.
 - input: HTTP requests on `GET /health`, `/metrics`, `/api/v1/stats`, `/api/v1/soar/blocklist` and `POST /api/v1/ingest` (JSON or gzipped JSON), `/api/v1/policies/reload` (YAML body), `/api/v1/hitl/override` (JSON body)
 - invariants:
   - I1 Policy hot-reload validates YAML syntax, rejects wildcard CIDRs (`prefix_len == 0`) and `max_failed_logons_threshold == 0`, and keeps the last known good policy on failure. Enforced: `eldreda/src/detection/policy.rs` `CompiledTier0Policy::compile_and_validate`, `PolicyStore::reload_from_yaml`.
   - I2 `eldreda serve` binds to `127.0.0.1` by default unless `ELDREDA_HOST` is explicitly set. Enforced: `eldreda/src/main.rs` `main`.
   - I3 HITL override accepts only the 4 canonical verdict strings (`TRUE_POSITIVE`, `FALSE_POSITIVE`, `BENIGN_PROBE`, `SUSPICIOUS`). Enforced: `eldreda/src/storage/sqlite.rs` `SqliteAuditStore::apply_analyst_override`.
+  - I18 `/api/v1/ingest` accepts only sensor tokens (admin cannot ingest); each sensor may send only its payload types, otherwise the whole batch is rejected (403). Admin routes accept only `ELDREDA_ADMIN_TOKEN`. All tokens are ≥ 32 characters, pairwise distinct, compared in constant time; `serve` refuses to start otherwise. Enforced: `eldreda/src/ingest/auth.rs` `ApiAuth::new`, `SensorRole::allows`, `require_sensor_token`, `require_admin_token`; `eldreda/src/ingest/api.rs` `ingest_handler`.
+  - I19 Ingest requires `application/json`, reload requires `application/yaml` (415 otherwise); bodies are limited to 2 MiB, gzip output to 16 MiB, batches to 5,000 events; queue, dedup and correlator memory are capped. Enforced: `eldreda/src/ingest/api.rs` `build_router`, `decode_ingest_body`; `queue.rs`, `dedup.rs`, `correlator.rs`.
 - sinks: `GzDecoder::read_to_end`, `serde_json::from_slice`, `PolicyStore::reload_from_yaml`, `SoarBlocklist::block_ip` / `unblock_ip`, `SqliteAuditStore::apply_analyst_override`, `DashMap` / `PriorityAlertQueue` memory state.
 
 ### S2 SOAR Active Containment, TSRO Authority & Edge WAF
@@ -65,11 +67,14 @@ Eldreda v3.0 is a single-binary Pure Rust SOC triage and TSRO SOAR sidecar (`eld
   - I6 Authorized scanner Tier 0 suppression requires simultaneous CIDR and User-Agent match. Enforced: `eldreda/src/detection/policy.rs` `CompiledTier0Policy::is_authorized_scanner`.
   - I7 PIR config compilation rejects empty `pir_id` and catch-all rules (both `target_hosts` and `target_ttps` empty). Enforced: `eldreda/src/detection/pir.rs` `CompiledPirConfig::compile_and_validate`.
   - I8 Edge WAF reloads `waf_blocklist.conf` only when `nginx -t` succeeds. Enforced: `compose.purple.yaml` `services.edge_waf.command`.
-- sinks: filesystem write to `data/waf_blocklist.conf` (`SoarBlocklist::sync_nginx_file`), Nginx config include & reload (`configs/nginx-waf/default.conf`), regex compilation (`RegexSet::new`).
+  - I20 Zero-FP source and AUTO_EXECUTE permission come from the authenticated sensor, not from the payload type: Cowrie events relayed by `wazuh_bridge` are not zero-FP, and any AUTO_EXECUTE decision for a relayed event is capped at PREPARE_HITL. Blocks use the server clock (`Utc::now()`), never `event.timestamp`. Enforced: `eldreda/src/ingest/api.rs` `ingest_handler`; `SensorRole::is_zero_fp_honeypot`, `SensorRole::may_auto_execute`.
+  - I24 IPv4-mapped IPv6 targets (`::ffff:a.b.c.d`) are converted to IPv4 before the loopback, unspecified, `protected_cidrs` and authorized-scanner checks, and are stored and written to Nginx in IPv4 form. Enforced: `eldreda/src/detection/soar.rs` `canonical_ip` / `parse_canonical_ip`, used by `SoarBlocklist` and `CompiledResponseAuthorityPolicy::decide`.
+  - I21 Every block, unblock and blocklist sync runs under one write lock. HITL rollback succeeds only if the IP is currently blocked by the named `event_id` (409/404 otherwise); it writes the WAF file first, then the audit override, restores the file and keeps the block if the audit write fails, and removes the in-memory block only after both succeed. `waf_blocklist.conf` is written to a temp file and renamed. Enforced: `eldreda/src/detection/soar.rs` `SoarBlocklist::rollback_block`, `write_conf`; `eldreda/src/ingest/api.rs` `hitl_override_handler`.
+- sinks: filesystem write to `data/waf_blocklist.conf` (`SoarBlocklist::sync_nginx_file` / `write_conf`), Nginx config include & reload (`configs/nginx-waf/default.conf`), regex compilation (`RegexSet::new`).
 
 ### S3 AI Triage Pipeline & Guardrails
 - paths: `eldreda/src/ai/**`, `eldreda/src/detection/harness.rs`
-- reached by: P1 (indirectly through telemetry payloads), P3, P5
+- reached by: currently only offline CLI commands and tests: `TwoTierTriageEngine::triage()` is not wired into `eldreda serve`, so P1/P3 cannot reach the LLM today. Treat I9–I11 as design invariants for when it is wired in.
 - input: `NormalizedSecurityEvent` fields, Hybrid RAG knowledge documents (`data/knowledge/`), Ollama HTTP JSON responses, `OllamaClient.base_url`
 - invariants:
   - I9 Events triggering prompt-injection signals bypass Tier 0 fast-close (`tier0_fast_filter` returns `None`) and deterministic post-processing overrides non-malicious SLM verdicts to `TruePositive`/`Critical`. Enforced: `eldreda/src/ai/triage.rs` `TwoTierTriageEngine::tier0_fast_filter`, `TwoTierTriageEngine::finalize_tier1_verdict`.
@@ -98,10 +103,12 @@ Eldreda v3.0 is a single-binary Pure Rust SOC triage and TSRO SOAR sidecar (`eld
 ### S6 Container Deployment, Docker Networks & Supply Chain
 - paths: `eldreda/Dockerfile`, `eldreda/Cargo.toml`, `compose.purple.yaml`, `compose.case01.yaml`, `configs/prometheus/**`, `configs/grafana/**`
 - reached by: P2, P4, P5
-- input: container environment variables, mounted volumes (`./configs`, `./data`), Docker bridge network traffic (`172.28.0.0/24`, `172.29.0.0/24`), locked Rust dependencies (`eldreda/Cargo.lock`)
+- input: container environment variables, mounted volumes (`./configs`, `./data`), Docker network traffic (purple lab: `dmz_net` 198.51.100.0/24 internal, `app_net` 172.28.1.0/24 internal, `ingress_net` 172.28.3.0/24, `soc_net` 172.28.2.0/24; Case 01: `eldreda_case01_net` 172.29.0.0/24), tokens and Grafana password from `.env`, locked Rust dependencies (`eldreda/Cargo.lock`)
 - invariants:
   - I16 Docker host port mappings bind exclusively to `127.0.0.1`, and `juice_shop` is not directly exposed to the host. Enforced: `compose.purple.yaml`, `compose.case01.yaml`.
   - I17 Configuration volumes mount read-only (`:ro`) across containers, and `edge_waf` mounts `./data` read-only (`:ro`). Enforced: `compose.purple.yaml`, `compose.case01.yaml`.
+  - I22 The attacker container sits only on the internal `dmz_net`, so it cannot route to `app_net`, `ingress_net` or `soc_net` (on Docker Desktop, non-internal bridge networks were found to be routable to each other through the host gateway). Enforced: `compose.purple.yaml`.
+  - I23 The Eldreda image runs as UID 10001 (not root) and is built with `cargo build --locked`; the build context excludes `target/`. Enforced: `eldreda/Dockerfile`, `eldreda/.dockerignore`.
 - sinks: container process execution (`eldreda`, `wazuh_manager`, `edge_waf`), shared volume `./data`, Docker bridge routing, crate build/runtime dependencies.
 
 ## Global invariants
